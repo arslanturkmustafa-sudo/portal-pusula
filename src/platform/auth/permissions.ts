@@ -1,3 +1,4 @@
+import { CUSTOMER_SCOPED_PERMISSIONS, type CustomerScope } from "./customer-access";
 import { PROJECT_SCOPED_PERMISSIONS, type ProjectScope } from "./project-access";
 export const PERMISSION_CODES = [
   "accounts.manage",
@@ -48,6 +49,7 @@ export type PermissionPrincipal = Readonly<{
   permissions: readonly PermissionCode[];
   role: AccountRole;
   projectIds?: ProjectScope;
+  customerIds?: CustomerScope;
 }>;
 
 const permissionCodeSet = new Set<string>(PERMISSION_CODES);
@@ -69,6 +71,7 @@ export function hasPermission(
 ): boolean {
   if (principal.role === "owner") return true;
   if (principal.projectIds != null && !PROJECT_SCOPED_PERMISSIONS.includes(permission)) return false;
+  if (principal.customerIds != null && !CUSTOMER_SCOPED_PERMISSIONS.includes(permission)) return false;
   return principal.permissions.includes(permission);
 }
 

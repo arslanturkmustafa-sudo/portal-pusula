@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -13,8 +14,6 @@ import {
 } from "@/features/contracts";
 import { hasPermission } from "@/platform/auth/permissions";
 import { authenticatePrincipalRequest } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import {
   isJsonWriteRequest,
@@ -37,10 +36,6 @@ function json(body: unknown, status = 200): NextResponse {
     "private, no-store, max-age=0, must-revalidate",
   );
   return response;
-}
-
-function databasePool() {
-  return getPlatformDatabasePool(getDatabaseProbeEnvironment());
 }
 
 function presentContract(
@@ -82,7 +77,7 @@ export async function GET(
 
   try {
     const { id } = await context.params;
-    const contracts = await listCustomerContracts(databasePool(), id);
+    const contracts = await listCustomerContracts(await getWorkspaceDatabasePool(principal), id);
     const includeBilling = hasPermission(principal, "contracts.billing.read");
     return json({
       contracts: contracts.map((contract) =>
@@ -124,7 +119,7 @@ export async function POST(
     const input = createContractInputSchema.parse(
       await readJsonWriteBody(request, 16_384),
     );
-    const contract = await createCustomerContract(databasePool(), id, input, {
+    const contract = await createCustomerContract(await getWorkspaceDatabasePool(principal), id, input, {
       actorId: principal.kind === "account" ? principal.accountId : undefined,
       correlationId: correlationIdFromHeaders(request.headers),
     });

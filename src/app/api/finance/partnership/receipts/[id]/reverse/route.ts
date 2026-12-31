@@ -1,3 +1,5 @@
+import { partnershipPaymentErrorResponse } from "@/features/partnership-finance/route-support";
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -15,7 +17,6 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
 } from "@/features/finance/spending-route-support";
 import { authenticateAdminRequest } from "@/platform/auth/server-auth";
@@ -49,7 +50,7 @@ export async function POST(
       await readSpendingBody(request),
     );
     const result = await reversePartnershipContributionReceipt(
-      spendingDatabasePool(),
+      await getWorkspaceDatabasePool(principal),
       id,
       input,
       { actorId: spendingActorId(principal), correlationId },
@@ -79,6 +80,8 @@ export async function POST(
     if (error instanceof PartnershipVersionConflictError) {
       return spendingJson({ status: "version_conflict" }, 409);
     }
+    const paymentError = partnershipPaymentErrorResponse(error);
+    if (paymentError) return paymentError;
     const mysqlErrorCode = safeMySqlErrorCode(error);
     requestLogger(correlationId).error(
       { event: "partnership.receipt_reverse.api.database_failed", mysqlErrorCode },

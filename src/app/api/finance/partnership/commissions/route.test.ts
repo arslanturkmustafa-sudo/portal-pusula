@@ -28,7 +28,6 @@ vi.mock("@/features/finance/spending-route-support", async () => {
     isSameOrigin: () => true,
     readSpendingBody: async (request: Request) => request.json(),
     spendingActorId: (principal: { accountId?: string }) => principal.accountId,
-    spendingDatabasePool: () => ({}),
     spendingJson: (body: unknown, status = 200) => NextResponse.json(body, { status }),
     uniqueQuery: (request: NextRequest) => Object.fromEntries(request.nextUrl.searchParams),
   };
@@ -85,3 +84,5 @@ describe("partnership commission API", () => {
     expect(await response.json()).toEqual({ status: "future_actual_date" });
   });
 });
+
+vi.mock("@/platform/workspaces/registry", () => ({ getWorkspaceDatabasePool: async () => ({}) }));

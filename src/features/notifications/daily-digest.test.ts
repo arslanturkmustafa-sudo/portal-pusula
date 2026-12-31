@@ -295,4 +295,11 @@ describe("daily digest", () => {
       expect.objectContaining({ recipientAccountId: ownerOne.id }),
     );
   });
+
+  it("does not create a delayed morning summary at or after noon Istanbul", async () => {
+    expect(istanbulDigestWindow(new Date("2026-11-14T08:59:59Z")).due).toBe(true);
+    expect(istanbulDigestWindow(new Date("2026-11-14T09:00:00Z")).due).toBe(false);
+    await expect(enqueueDailyDigestEmailsIfDue({} as Pool, new Date("2026-11-14T09:00:00Z"))).resolves.toMatchObject({ status: "after_window", deliveryCount: 0 });
+    expect(mocks.enqueueEmailDelivery).not.toHaveBeenCalled();
+  });
 });

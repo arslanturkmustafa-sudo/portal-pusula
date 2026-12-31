@@ -456,6 +456,20 @@ describe.sequential("phpMyAdmin incremental migration bundle policy", () => {
 
   it.each([
     {
+      expectedJournalCount: 37,
+      expectedPreviousTag: "0036_web_push_subscriptions",
+      migrationTag: "0037_finance_statement_rows",
+      requiredTarget: { name: "finance_statement_row", tableName: "finance_statement_row", type: "create-table" },
+      statementCount: 5,
+    },
+    {
+      expectedJournalCount: 36,
+      expectedPreviousTag: "0035_sales_pipeline",
+      migrationTag: "0036_web_push_subscriptions",
+      requiredTarget: { name: "web_push_subscription", tableName: "web_push_subscription", type: "create-table" },
+      statementCount: 2,
+    },
+    {
       expectedJournalCount: 14,
       expectedPreviousTag: "0013_login_attempt_throttle",
       migrationTag: recordLifecycleMigrationTag,

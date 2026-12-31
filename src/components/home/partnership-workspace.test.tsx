@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PartnershipWorkspace } from "./partnership-workspace";
 
@@ -19,7 +19,13 @@ const partnershipProject = {
   status: "active",
 };
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-16T09:00:00.000Z"));
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -29,7 +35,7 @@ describe("PartnershipWorkspace", () => {
     vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url === "/api/projects") return response({ projects: [partnershipProject, { ...partnershipProject, id: "product", projectType: "product", displayName: "ByPusula" }] });
-      if (url.endsWith("/commissions")) return response({ commissions: [] });
+      if (url.endsWith("/commissions")) return response({ commissions: [], accounts: [{ id: "10000000-0000-4000-8000-000000000001", displayName: "Merkez kasa", accountType: "cash", status: "active" }] });
       if (url.endsWith("/contributions")) return response({ contributions: [] });
       throw new Error(`Unexpected request: ${url}`);
     }));
@@ -61,7 +67,7 @@ describe("PartnershipWorkspace", () => {
           version: 1,
         } }, 201);
       }
-      if (url.endsWith("/commissions")) return response({ commissions: [] });
+      if (url.endsWith("/commissions")) return response({ commissions: [], accounts: [{ id: "10000000-0000-4000-8000-000000000001", displayName: "Merkez kasa", accountType: "cash", status: "active" }] });
       if (url.endsWith("/contributions")) return response({ contributions: [] });
       throw new Error(`Unexpected request: ${url}`);
     }));
@@ -93,7 +99,7 @@ describe("PartnershipWorkspace", () => {
     vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
       if (url === "/api/projects") return response({ projects: [partnershipProject] });
-      if (url.endsWith("/commissions")) return response({ commissions: [] });
+      if (url.endsWith("/commissions")) return response({ commissions: [], accounts: [{ id: "10000000-0000-4000-8000-000000000001", displayName: "Merkez kasa", accountType: "cash", status: "active" }] });
       if (url.endsWith("/contributions") && init?.method === "POST") {
         posted = JSON.parse(String(init.body)) as Record<string, unknown>;
         return response({ created: true, contribution: {
@@ -160,7 +166,7 @@ describe("PartnershipWorkspace", () => {
     vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
       if (url === "/api/projects") return response({ projects: [partnershipProject] });
-      if (url.endsWith("/commissions")) return response({ commissions: [] });
+      if (url.endsWith("/commissions")) return response({ commissions: [], accounts: [{ id: "10000000-0000-4000-8000-000000000001", displayName: "Merkez kasa", accountType: "cash", status: "active" }] });
       if (url.endsWith("/contributions")) return response({ contributions: [contribution] });
       if (url.endsWith("/contributions/contribution-1/receipts") && init?.method === "POST") {
         posted = JSON.parse(String(init.body)) as Record<string, unknown>;
@@ -177,9 +183,11 @@ describe("PartnershipWorkspace", () => {
     render(<PartnershipWorkspace />);
     await user.click(await screen.findByRole("button", { name: "Tahsilat ekle" }));
     await user.type(screen.getByLabelText("Tahsil edilen tutar (₺)"), "3000");
+    await user.selectOptions(screen.getByLabelText("Paranın geldiği hesap / kasa"), "10000000-0000-4000-8000-000000000001");
     await user.click(screen.getByRole("button", { name: "Tahsilatı kaydet" }));
 
     await waitFor(() => expect(posted).toMatchObject({
+      paymentAccountId: "10000000-0000-4000-8000-000000000001",
       amount: "3000",
       clientOperationKey: "50000000-0000-4000-8000-000000000001",
       receivedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u),
@@ -217,7 +225,7 @@ describe("PartnershipWorkspace", () => {
     vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url === "/api/projects") return response({ projects: [partnershipProject] });
-      if (url.endsWith("/commissions")) return response({ commissions: [] });
+      if (url.endsWith("/commissions")) return response({ commissions: [], accounts: [{ id: "10000000-0000-4000-8000-000000000001", displayName: "Merkez kasa", accountType: "cash", status: "active" }] });
       if (url.endsWith("/contributions")) return response({ contributions: [contribution] });
       throw new Error(`Unexpected request: ${url}`);
     }));

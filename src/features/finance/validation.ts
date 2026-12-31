@@ -68,6 +68,7 @@ export const generateReceivableInputSchema = z
 
 export const financeReceivableListFilterSchema = z
   .object({
+    customerId: canonicalUuidSchema.optional(),
     projectId: canonicalUuidSchema.optional(),
   })
   .strict();

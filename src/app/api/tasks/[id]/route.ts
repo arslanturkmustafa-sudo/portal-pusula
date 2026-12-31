@@ -1,3 +1,5 @@
+import { customerScope } from "@/platform/auth/customer-access";
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { projectScope, ProjectAccessDeniedError } from "@/platform/auth/project-access";
 import { Buffer } from "node:buffer";
 
@@ -21,8 +23,6 @@ import {
   type AuthenticatedPrincipal,
 } from "@/platform/auth/server-auth";
 import { hasPermission } from "@/platform/auth/permissions";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import { requestLogger } from "@/platform/logging/logger";
 import { safeMySqlErrorCode } from "@/platform/logging/mysql-error-code";
@@ -118,16 +118,16 @@ export async function PATCH(
     const { id } = await context.params;
     const input = updateTaskInputSchema.parse(await readBody(request));
     if (
-      Object.prototype.hasOwnProperty.call(input, "assigneeUserAccountId") &&
+      (Object.prototype.hasOwnProperty.call(input, "assigneeUserAccountId") || Object.prototype.hasOwnProperty.call(input, "assigneeName")) &&
       !hasPermission(principal, "tasks.assign")
     ) {
       return json({ status: "forbidden" }, 403);
     }
     const task = await updateTask(
-      getPlatformDatabasePool(getDatabaseProbeEnvironment()),
+      await getWorkspaceDatabasePool(principal),
       id,
       input,
-      { actorId: actorId(principal), correlationId, projectIds: projectScope(principal) },
+      { actorId: actorId(principal), correlationId, customerIds: customerScope(principal), projectIds: projectScope(principal) },
     );
     return json({ task });
   } catch (error) {

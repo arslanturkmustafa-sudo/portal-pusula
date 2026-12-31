@@ -1,6 +1,7 @@
 export {
   dispatchOutboxBatch,
   productionOutboxAdapterRegistry,
+  productionOutboxAdaptersForPool,
   type OutboxAdapter,
   type OutboxAdapterRegistry,
   type OutboxDelivery,

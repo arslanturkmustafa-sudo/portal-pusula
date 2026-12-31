@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -12,7 +13,6 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
 } from "@/features/finance/spending-route-support";
 import { hasPermission } from "@/platform/auth/permissions";
@@ -25,12 +25,13 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  if (!(await authenticateAdminRequest(request, "finance.accounts.read"))) {
+  const principal = await authenticateAdminRequest(request, "finance.accounts.read");
+  if (!principal) {
     return spendingJson({ status: "unauthorized" }, 401);
   }
   const correlationId = correlationIdFromHeaders(request.headers);
   try {
-    return spendingJson(await listFinanceAccountsOverview(spendingDatabasePool()));
+    return spendingJson(await listFinanceAccountsOverview(await getWorkspaceDatabasePool(principal)));
   } catch (error) {
     const mysqlErrorCode = safeMySqlErrorCode(error);
     requestLogger(correlationId).error(
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const input = createFinanceAccountInputSchema.parse(
       await readSpendingBody(request),
     );
-    const result = await createFinanceAccount(spendingDatabasePool(), input, {
+    const result = await createFinanceAccount(await getWorkspaceDatabasePool(principal), input, {
       actorId: spendingActorId(principal),
       correlationId,
     });

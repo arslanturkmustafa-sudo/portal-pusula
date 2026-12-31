@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { projectScope, ProjectAccessDeniedError } from "@/platform/auth/project-access";
 import { Buffer } from "node:buffer";
 
@@ -16,8 +17,6 @@ import {
   authenticateAdminRequest,
   type AuthenticatedAdmin,
 } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import { requestLogger } from "@/platform/logging/logger";
 import { safeMySqlErrorCode } from "@/platform/logging/mysql-error-code";
@@ -107,7 +106,7 @@ export async function PATCH(
     const { id } = await context.params;
     const input = updateProjectInputSchema.parse(await readBody(request));
     const project = await updateProject(
-      getPlatformDatabasePool(getDatabaseProbeEnvironment()),
+      await getWorkspaceDatabasePool(principal),
       id,
       input,
       { actorId: actorId(principal), correlationId, projectIds: projectScope(principal) },

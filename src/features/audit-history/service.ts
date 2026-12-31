@@ -52,6 +52,7 @@ const commonKeys = new Set([
   "incurredOn",
   "projectId",
   "projectIds",
+  "customerIds",
   "projectType",
   "reason",
   "shortCode",

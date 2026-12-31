@@ -1,3 +1,4 @@
+import { type CustomerScope, requireCustomerAccess } from "@/platform/auth/customer-access";
 import { type ProjectScope, requireProjectAccess } from "@/platform/auth/project-access";
 import "server-only";
 
@@ -92,6 +93,7 @@ export class TaskVisitLinkedFieldsLockedError extends Error {
 export type TaskWriteContext = Readonly<{
   actorId?: string;
   projectIds?: ProjectScope;
+  customerIds?: CustomerScope;
   correlationId: string;
   now?: Date;
 }>;
@@ -99,6 +101,7 @@ export type TaskWriteContext = Readonly<{
 function auditSummary(task: WorkTaskState) {
   return {
     assigneeUserAccountId: task.assigneeUserAccountId,
+    assigneeName: task.assigneeName ?? null,
     customerId: task.customerId,
     dueOn: task.dueOn,
     priority: task.priority,
@@ -215,6 +218,7 @@ async function generateNextRecurringTask(
     archivedAtUtc: null,
     archivedByUserAccountId: null,
     assigneeUserAccountId: source.assigneeUserAccountId,
+    assigneeName: source.assigneeName ?? null,
     completedAtUtc: null,
     createdAtUtc: now,
     customerId: source.customerId,
@@ -242,8 +246,8 @@ async function generateNextRecurringTask(
   );
 }
 
-export async function listTasks(pool: Pool, projectIds: ProjectScope = null): Promise<readonly WorkTask[]> {
-  return withUtcTransaction(pool, (connection) => listTaskRecords(connection, projectIds));
+export async function listTasks(pool: Pool, projectIds: ProjectScope = null, customerIds: CustomerScope = null): Promise<readonly WorkTask[]> {
+  return withUtcTransaction(pool, (connection) => listTaskRecords(connection, projectIds, customerIds));
 }
 
 export async function createTask(
@@ -264,11 +268,12 @@ export async function createTaskInTransaction(
 ): Promise<WorkTask> {
   const input = createTaskInputSchema.parse(rawInput);
   requireProjectAccess(context.projectIds, input.projectId);
+  requireCustomerAccess(context.customerIds, input.customerId);
   assertCanonicalUuid(taskId);
   if (context.actorId !== undefined) assertCanonicalUuid(context.actorId);
   const now = toUtcDateTime6(context.now ?? new Date());
   const assigneeUserAccountId =
-    input.assigneeUserAccountId === undefined
+    input.assigneeName ? null : input.assigneeUserAccountId === undefined
       ? (context.actorId ?? null)
       : input.assigneeUserAccountId;
   const recurrenceAnchor =
@@ -280,6 +285,7 @@ export async function createTaskInTransaction(
     archivedAtUtc: null,
     archivedByUserAccountId: null,
     assigneeUserAccountId,
+    assigneeName: input.assigneeName ?? null,
     completedAtUtc: input.status === "done" ? now : null,
     createdAtUtc: now,
     customerId: input.customerId,
@@ -316,16 +322,26 @@ export async function updateTask(
   rawInput: UpdateTaskInput,
   context: TaskWriteContext,
 ): Promise<WorkTask> {
+  return withUtcTransaction(pool, (connection) => updateTaskInTransaction(connection, id, rawInput, context));
+}
+
+export async function updateTaskInTransaction(
+  connection: PoolConnection,
+  id: string,
+  rawInput: UpdateTaskInput,
+  context: TaskWriteContext,
+): Promise<WorkTask> {
   assertCanonicalUuid(id);
   if (context.actorId !== undefined) assertCanonicalUuid(context.actorId);
   const input = updateTaskInputSchema.parse(rawInput);
   const now = toUtcDateTime6(context.now ?? new Date());
 
-  return withUtcTransaction(pool, async (connection) => {
     const before = await findTaskStateForUpdate(connection, id);
     if (!before) throw new TaskNotFoundError();
     requireProjectAccess(context.projectIds, before.projectId);
+    requireCustomerAccess(context.customerIds, before.customerId);
     requireProjectAccess(context.projectIds, input.projectId === undefined ? before.projectId : input.projectId);
+    requireCustomerAccess(context.customerIds, input.customerId === undefined ? before.customerId : input.customerId);
     if (before.archivedAtUtc !== null) {
       throw new LifecycleArchivedRecordError();
     }
@@ -393,6 +409,8 @@ export async function updateTask(
     const after: WorkTaskState = {
       ...before,
       ...changes,
+      assigneeUserAccountId: changes.assigneeName ? null : changes.assigneeUserAccountId === undefined ? before.assigneeUserAccountId : changes.assigneeUserAccountId,
+      assigneeName: changes.assigneeUserAccountId ? null : changes.assigneeName === undefined ? (before.assigneeName ?? null) : changes.assigneeName,
       completedAtUtc:
         nextStatus === "done"
           ? before.status === "done"
@@ -457,5 +475,4 @@ export async function updateTask(
       await generateNextRecurringTask(connection, after, context, now);
     }
     return taskProjection(connection, after.id);
-  });
 }

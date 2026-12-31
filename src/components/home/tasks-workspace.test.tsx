@@ -37,6 +37,13 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+async function openTaskDetails(user: ReturnType<typeof userEvent.setup>, title: string) {
+  const card = await screen.findByRole("article", { name: title });
+  await user.click(card.querySelector("summary")!);
+  await within(card).findByRole("combobox", { name: `${title} durumu` });
+  return card;
+}
+
 function taskFixture(
   status: TaskStatus = "todo",
   overrides: Record<string, unknown> = {},
@@ -82,6 +89,54 @@ const project = {
 };
 
 describe("TasksWorkspace", () => {
+  it("collapses ordinary cards and saves user, external-name and cleared assignments", async () => {
+    let task = taskFixture();
+    const patches: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/tasks/assignees") return jsonResponse({ users: [{ id: "user-1", displayName: "Ayşe", email: "ayse@example.invalid" }] });
+      if (url === "/api/tasks") return jsonResponse({ tasks: [task] });
+      if (url === "/api/customers") return jsonResponse({ customers: [customer] });
+      if (url === "/api/projects") return jsonResponse({ projects: [project] });
+      if (url === `/api/tasks/${task.id}` && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body)); patches.push(body);
+        task = { ...task, ...body, assigneeDisplayName: body.assigneeUserAccountId ? "Ayşe" : null, version: task.version + 1 };
+        return jsonResponse({ task });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    const user = userEvent.setup(); render(<TasksWorkspace />);
+    const card = await screen.findByRole("article", { name: "Görev todo" });
+    const details = card.querySelector("details")!;
+    expect(details).not.toHaveAttribute("open");
+    expect(card.querySelector("select")).toBeNull();
+    expect(within(card).queryByText("Teklif sonrası takip")).not.toBeInTheDocument();
+    await user.click(card.querySelector("summary")!);
+    expect(details).toHaveAttribute("open");
+    expect(await within(card).findByRole("combobox", { name: "Görev todo durumu" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Kartları genişlet" }));
+    await user.click(screen.getByRole("button", { name: "Kartları daralt" }));
+    expect(details).not.toHaveAttribute("open");
+    await waitFor(() => expect(card.querySelector("select")).toBeNull());
+    await user.click(card.querySelector("summary")!);
+    for (const mode of ["user", "name", "none"]) {
+      await user.click(await screen.findByRole("button", { name: "Görev todo görevini düzenle" }));
+      await user.selectOptions(screen.getByLabelText("Atama şekli"), mode);
+      if (mode === "user") {
+        await screen.findByRole("option", { name: "Ayşe · ayse@example.invalid" });
+        await user.selectOptions(screen.getByLabelText("Sorumlu kullanıcı"), "user-1");
+      }
+      if (mode === "name") await user.type(screen.getByLabelText("Sorumlunun adı soyadı"), "Deniz Kaya");
+      await user.click(screen.getByRole("button", { name: "Değişiklikleri kaydet" }));
+      await waitFor(() => expect(screen.queryByLabelText("Atama şekli")).not.toBeInTheDocument());
+      expect(within(card).getByText(`Sorumlu: ${mode === "user" ? "Ayşe" : mode === "name" ? "Deniz Kaya" : "Atanmamış"}`)).toBeInTheDocument();
+    }
+    expect(patches).toEqual([
+      { version: 3, assigneeUserAccountId: "user-1", assigneeName: null },
+      { version: 4, assigneeUserAccountId: null, assigneeName: "Deniz Kaya" },
+      { version: 5, assigneeUserAccountId: null, assigneeName: null },
+    ]);
+  });
   it("opens the create form from the quick-access action and consumes the URL action", async () => {
     vi.stubGlobal(
       "fetch",
@@ -145,10 +200,12 @@ describe("TasksWorkspace", () => {
     const backlog = await screen.findByRole("region", { name: "Havuz" });
     expect(within(backlog).getByRole("article", { name: "Görev backlog" }))
       .toBeInTheDocument();
-    expect(within(backlog).getByText("Acil")).toBeInTheDocument();
-    expect(within(backlog).getByText("Atlas Makina")).toBeInTheDocument();
+    const summary = within(backlog.querySelector("article summary") as HTMLElement);
+    expect(summary.getByText("Acil")).toBeInTheDocument();
+    expect(summary.getByText("Atlas Makina")).toBeInTheDocument();
+    await openTaskDetails(user, "Görev backlog");
     expect(within(backlog).getByText(/ByPusula/)).toBeInTheDocument();
-    expect(within(backlog).getByText("31 Ara 2099")).toBeInTheDocument();
+    expect(summary.getByText("31 Ara 2099")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Yapılacak" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Devam ediyor" }))
       .toBeInTheDocument();
@@ -195,6 +252,7 @@ describe("TasksWorkspace", () => {
   });
 
   it("keeps write controls but hides lifecycle and audit controls without exact capabilities", async () => {
+    const user = userEvent.setup();
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>(async (input) => {
@@ -220,6 +278,7 @@ describe("TasksWorkspace", () => {
       />,
     );
 
+    await openTaskDetails(user, "Yetki kontrollü görev");
     expect(await screen.findByRole("button", { name: "Yetki kontrollü görev görevini düzenle" }))
       .toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Yetki kontrollü görev durumu" }))
@@ -295,6 +354,8 @@ describe("TasksWorkspace", () => {
     await user.click(screen.getByRole("button", { name: "Görevi kaydet" }));
 
     expect(postBody).toEqual({
+      assigneeName: null,
+      assigneeUserAccountId: null,
       customerId: null,
       description: null,
       dueOn: null,
@@ -356,7 +417,7 @@ describe("TasksWorkspace", () => {
       title: "Aylık durum raporu",
     });
     const card = await screen.findByRole("article", { name: "Aylık durum raporu" });
-    expect(within(card).getByText(/Her ay/)).toBeInTheDocument();
+    expect(await within(card).findByText(/Her ay/)).toBeInTheDocument();
   });
 
   it("reloads the board after completing a recurring task so its next occurrence appears", async () => {
@@ -403,6 +464,7 @@ describe("TasksWorkspace", () => {
     const user = userEvent.setup();
 
     render(<TasksWorkspace />);
+    await openTaskDetails(user, "Haftalık kontrol");
     await user.selectOptions(
       await screen.findByRole("combobox", { name: "Haftalık kontrol durumu" }),
       "done",
@@ -459,6 +521,7 @@ describe("TasksWorkspace", () => {
     const user = userEvent.setup();
 
     render(<TasksWorkspace />);
+    await openTaskDetails(user, "Aylık kapanış");
     await user.click(
       await screen.findByRole("button", {
         name: "Aylık kapanış görevini düzenle",
@@ -516,6 +579,7 @@ describe("TasksWorkspace", () => {
     const user = userEvent.setup();
 
     render(<TasksWorkspace />);
+    await openTaskDetails(user, "Teklifi ara");
     const statusSelect = await screen.findByRole("combobox", {
       name: "Teklifi ara durumu",
     });
@@ -531,7 +595,7 @@ describe("TasksWorkspace", () => {
       { name: "Teklifi ara" },
     )).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Teklifi ara görevini düzenle" }));
+    await user.click(await screen.findByRole("button", { name: "Teklifi ara görevini düzenle" }));
     await user.clear(screen.getByLabelText("Açıklama"));
     await user.selectOptions(screen.getByLabelText("Proje"), "");
     await user.selectOptions(screen.getByLabelText("Müşteri"), "");
@@ -596,6 +660,7 @@ describe("TasksWorkspace", () => {
     const user = userEvent.setup();
 
     render(<TasksWorkspace />);
+    await openTaskDetails(user, "Müşteriyi ara");
     await user.click(
       await screen.findByRole("button", {
         name: "Müşteriyi ara görevini düzenle",
@@ -663,6 +728,7 @@ describe("TasksWorkspace", () => {
 
     render(<TasksWorkspace />);
 
+    await openTaskDetails(user, "Ziyaret özeti");
     const statusSelect = await screen.findByRole("combobox", {
       name: "Ziyaret özeti durumu",
     });

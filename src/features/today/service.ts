@@ -18,6 +18,7 @@ import { withUtcConsistentRead } from "@/platform/jobs/mysql-transaction";
 
 export type TodayOverviewAccess = Readonly<{
   projectIds?: ProjectScope;
+  customerIds?: ProjectScope;
   canReadFinance: boolean;
   canReadTasks: boolean;
   canReadVisits: boolean;
@@ -51,8 +52,8 @@ export async function readTodayOverview(
   businessDate: string,
   access: TodayOverviewAccess,
 ): Promise<TodayOverview> {
-  if (access.projectIds != null) {
-    const scopedTasks = access.canReadTasks ? await listTaskRecords(connection, access.projectIds) : [];
+  if (access.projectIds != null || access.customerIds != null) {
+    const scopedTasks = access.canReadTasks ? await listTaskRecords(connection, access.projectIds, access.customerIds) : [];
     const tasks = scopedTasks.flatMap((task): DailyPlanTask[] => {
       if (task.archivedAtUtc !== null || task.dueOn !== businessDate || task.status === "done" || task.status === "cancelled") return [];
       return [{ id: task.id, title: task.title, status: task.status, dueOn: task.dueOn,

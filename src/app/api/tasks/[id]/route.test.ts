@@ -122,6 +122,7 @@ describe("task item API", () => {
       {
         actorId: accountId,
         projectIds: null,
+      customerIds: null,
         correlationId: "22222222-2222-4222-8222-222222222222",
       },
     );

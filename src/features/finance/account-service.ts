@@ -16,6 +16,7 @@ import {
   updateFinanceAccountInputSchema,
 } from "@/features/finance/account-validation";
 import {
+  findPartnershipByFinanceTransactionForUpdate,
   findFinanceAccountBalanceRecord,
   findFinanceAccountByOperationKeyForUpdate,
   findFinanceAccountForUpdate,
@@ -615,7 +616,8 @@ export async function reverseFinanceTransactionInConnection(
   const now = toUtcDateTime6(nowDate);
   if (
     options.allowExpenseManaged !== true &&
-    ((await findExpenseByFinanceTransactionForUpdate(connection, id)) !== null ||
+    ((await findPartnershipByFinanceTransactionForUpdate(connection, id)) !== null ||
+      (await findExpenseByFinanceTransactionForUpdate(connection, id)) !== null ||
       (await findReceivableCollectionByFinanceTransactionForUpdate(
         connection,
         id,

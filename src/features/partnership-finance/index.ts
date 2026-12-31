@@ -20,6 +20,7 @@ export {
   PartnershipReceiptNotReversibleError,
   PartnershipIdempotencyConflictError,
   PartnershipFutureActualDateError,
+  PartnershipPaymentAccountRequiredError,
   PartnershipProjectNotFoundError,
   PartnershipProjectTypeError,
   PartnershipRecordLockedError,

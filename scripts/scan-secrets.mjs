@@ -21,7 +21,7 @@ const rootFiles = [
   "vitest.config.mts",
   "vitest.integration.config.mts",
 ];
-const roots = [".github", "docs", "drizzle", "public", "scripts", "src", "tests"];
+const roots = [".github", "docs", "drizzle", "ops", "public", "scripts", "src", "tests"];
 const textExtensions = new Set([
   ".css",
   ".html",

@@ -8,6 +8,7 @@ import {
   type PermissionCode,
   type PermissionPrincipal,
 } from "@/platform/auth/permissions";
+import { canReadSales } from "@/features/sales/access";
 
 type PortalIconName =
   | "account"
@@ -87,6 +88,13 @@ export const portalNavigationItems: readonly PortalNavigationItem[] = [
     label: "Projeler",
     permissions: ["projects.read"],
     shortLabel: "Proje",
+  },
+  {
+    href: "/satis",
+    icon: "customers",
+    label: "Aday firmalar ve teklifler",
+    permissions: ["customers.contact.read"],
+    shortLabel: "Satış",
   },
   {
     href: "/kullanicilar",
@@ -231,6 +239,7 @@ function canSeeItem(
   principal: PermissionPrincipal,
   item: PortalNavigationItem,
 ): boolean {
+  if (item.href === "/satis") return canReadSales(principal);
   return (
     item.permissions === undefined ||
     item.permissions.some((permission) => hasPermission(principal, permission))

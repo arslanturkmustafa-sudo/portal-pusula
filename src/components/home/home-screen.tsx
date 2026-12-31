@@ -9,8 +9,11 @@ import {
   type FormEvent,
 } from "react";
 
-import { CustomerWorkspace } from "@/components/home/customer-workspace";
+import { CustomerWorkspace, type CustomerWorkspaceTab } from "@/components/home/customer-workspace";
+import Link from "next/link";
 import { PortalPageHeader } from "@/components/portal/portal-page-header";
+import { customerContractYears, type CustomerContractYear } from "@/features/customers/contract-years";
+import styles from "./customer-workspace.module.css";
 
 type CustomerView = Readonly<{
   archiveReason?: string | null;
@@ -18,6 +21,7 @@ type CustomerView = Readonly<{
   code: string;
   contact: string;
   contactNote?: string | null;
+  contractYears: readonly CustomerContractYear[];
   email?: string | null;
   fee: string;
   hasOverduePayment: boolean | null;
@@ -56,6 +60,7 @@ type StoredCustomer = Readonly<{
   email: string | null;
   id: string;
   overview: Readonly<{
+    contractYears?: readonly CustomerContractYear[];
     billing?: Readonly<{
       activeContractCount: number;
       currency: "TRY";
@@ -92,6 +97,7 @@ const sampleProject: ProjectSummary = {
 const sampleCustomers: readonly CustomerView[] = [
   {
     code: "MK-001",
+    contractYears: ["2026", "2027"],
     contact: "İletişim kaydı bekliyor",
     name: "Atlas Makina",
     id: "sample-1",
@@ -107,6 +113,7 @@ const sampleCustomers: readonly CustomerView[] = [
   },
   {
     code: "MK-002",
+    contractYears: ["2027"],
     contact: "İletişim kaydı bekliyor",
     name: "Vega Endüstri",
     id: "sample-2",
@@ -122,6 +129,7 @@ const sampleCustomers: readonly CustomerView[] = [
   },
   {
     code: "MK-003",
+    contractYears: ["2026", "2027"],
     contact: "İletişim kaydı bekliyor",
     name: "Kuzey Lojistik",
     id: "sample-3",
@@ -137,6 +145,7 @@ const sampleCustomers: readonly CustomerView[] = [
   },
   {
     code: "MK-004",
+    contractYears: ["2027"],
     contact: "İletişim kaydı bekliyor",
     name: "Delta Üretim",
     id: "sample-4",
@@ -152,6 +161,7 @@ const sampleCustomers: readonly CustomerView[] = [
   },
   {
     code: "MK-005",
+    contractYears: ["2027"],
     contact: "İletişim kaydı bekliyor",
     name: "Rota Teknoloji",
     id: "sample-5",
@@ -192,6 +202,7 @@ function storedCustomerView(
     code: customer.shortCode,
     contact: customer.email ?? customer.phone ?? "İletişim bilgisi yok",
     contactNote: customer.contactNote,
+    contractYears: customer.overview.contractYears ?? [],
     email: customer.email,
     fee:
       capabilities.canReadBilling && billing
@@ -347,6 +358,7 @@ type HomeScreenProps = Readonly<{
   capabilities?: Readonly<{
     canOpenCustomerDetails: boolean;
     canReadBilling: boolean;
+    canReadContracts: boolean;
     canReadProjects: boolean;
     canReadReceivables: boolean;
     canReadVisits: boolean;
@@ -363,6 +375,7 @@ type HomeScreenProps = Readonly<{
 const fullCapabilities: NonNullable<HomeScreenProps["capabilities"]> = {
   canOpenCustomerDetails: true,
   canReadBilling: true,
+  canReadContracts: true,
   canReadProjects: true,
   canReadReceivables: true,
   canReadVisits: true,
@@ -393,9 +406,17 @@ export function HomeScreen({
   >(live ? "loading" : "sample");
   const [filter, setFilter] = useState<"all" | "late">("all");
   const [projectFilter, setProjectFilter] = useState("all");
+  const [yearFilter, setYearFilter] = useState("2027");
+  const selectedYear = capabilities.canReadContracts
+    ? customerContractYears.find((year) => year === yearFilter)
+    : undefined;
   const [query, setQuery] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [selectedCustomerTab, setSelectedCustomerTab] = useState<CustomerWorkspaceTab>("general");
+  const detailRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const lastOpenedCustomerIdRef = useRef<string | null>(null);
   const [saveState, setSaveState] = useState<"error" | "idle" | "saving">("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [newCustomerProjectIds, setNewCustomerProjectIds] = useState<readonly string[]>([]);
@@ -459,7 +480,7 @@ export function HomeScreen({
       : Promise.resolve(null);
 
     void Promise.all([
-      fetch("/api/customers", {
+      fetch("/api/customers?relationship=customer", {
         cache: "no-store",
         credentials: "same-origin",
         signal: controller.signal,
@@ -532,9 +553,16 @@ export function HomeScreen({
     return () => controller.abort();
   }, [capabilities, live]);
 
+  const customersForYear = useMemo(
+    () => selectedYear
+      ? customerRows.filter((customer) => customer.contractYears.includes(selectedYear))
+      : customerRows,
+    [customerRows, selectedYear],
+  );
+
   const visibleCustomers = useMemo(() => {
     const canonicalQuery = query.trim().toLocaleLowerCase("tr-TR");
-    return customerRows.filter((customer) => {
+    return customersForYear.filter((customer) => {
       const queryMatches =
         canonicalQuery.length === 0 ||
         customer.name.toLocaleLowerCase("tr-TR").includes(canonicalQuery) ||
@@ -557,12 +585,30 @@ export function HomeScreen({
           : customer.projects.some((project) => project.id === projectFilter));
       return queryMatches && filterMatches && projectMatches;
     });
-  }, [customerRows, filter, projectFilter, query]);
+  }, [customersForYear, filter, projectFilter, query]);
 
   const selectedCustomer = useMemo(
     () => customerRows.find((customer) => customer.id === selectedCustomerId) ?? null,
     [customerRows, selectedCustomerId],
   );
+
+  const detailOpen = selectedCustomer !== null && capabilities.canOpenCustomerDetails;
+
+  useEffect(() => {
+    if (detailOpen) {
+      lastOpenedCustomerIdRef.current = selectedCustomerId;
+      detailRef.current?.focus({ preventScroll: true });
+      detailRef.current?.scrollIntoView?.({ block: "start" });
+    } else if (lastOpenedCustomerIdRef.current) {
+      (document.getElementById(`customer-open-${lastOpenedCustomerIdRef.current}`) ?? searchRef.current)?.focus();
+    }
+  }, [detailOpen, selectedCustomerId]);
+
+  function openCustomer(id: string, tab: CustomerWorkspaceTab = "general") {
+    setFormOpen(false);
+    setSelectedCustomerTab(tab);
+    setSelectedCustomerId(id);
+  }
 
   const handleContractSaved = useCallback(
     (contract: {
@@ -570,12 +616,13 @@ export function HomeScreen({
       monthlyFeeAmount: string;
       paymentDay: number;
       vatMode: "exempt" | "exclusive" | "inclusive";
-    }) => {
+    }, contractYears: readonly CustomerContractYear[]) => {
       setCustomerRows((current) =>
         current.map((customer) =>
           customer.id === contract.customerId
             ? {
                 ...customer,
+                contractYears,
                 fee: contractFeeLabel(contract),
                 payment: `İzleyen ayın ${contract.paymentDay}. günü`,
               }
@@ -633,7 +680,7 @@ export function HomeScreen({
     const generation = visitSummaryRefreshGenerationRef.current + 1;
     visitSummaryRefreshGenerationRef.current = generation;
     setVisitSummaryRefreshError(false);
-    void fetch("/api/customers", {
+    void fetch("/api/customers?relationship=customer", {
       cache: "no-store",
       credentials: "same-origin",
     })
@@ -709,6 +756,7 @@ export function HomeScreen({
             : null,
         ),
       ]);
+      setSelectedCustomerTab("general");
       setSelectedCustomerId(payload.customer.id);
       setDataState("live");
       setSaveState("idle");
@@ -730,7 +778,7 @@ export function HomeScreen({
         : dataState === "error"
           ? "Müşteri kayıtlarına ulaşılamadı. Bağlantıyı kontrol edip sayfayı yenileyin."
           : "Aşağıdaki kayıtlar arayüzü değerlendirmek için hazırlanmış örnek verilerdir.";
-  const todayCustomerCount = customerRows.filter(
+  const todayCustomerCount = customersForYear.filter(
     (customer) =>
       customer.lifecycleStatus === "active" &&
       customer.nextVisitOn === istanbulToday(),
@@ -739,7 +787,7 @@ export function HomeScreen({
   return (
     <div className="customer-page-workspace">
       <PortalPageHeader
-        actions={capabilities.canWriteCustomers ? (
+        actions={capabilities.canWriteCustomers && !detailOpen ? (
           <button
             className="primary-action"
             type="button"
@@ -755,7 +803,7 @@ export function HomeScreen({
           </button>
         ) : undefined}
         context="Müşteri masası"
-        note="Sözleşme, ziyaret ve tahsilat durumuna tek bakış."
+        note={detailOpen ? "Müşterinin bilgileri ve işlemleri tek çalışma alanında." : "Sözleşme, ziyaret ve tahsilat durumuna tek bakış."}
         title="Müşteriler"
       />
 
@@ -858,7 +906,7 @@ export function HomeScreen({
             </section>
           ) : null}
 
-          <p className="sample-note" role="note">
+          <p className="sample-note" role="note" hidden={detailOpen && (dataState === "live" || dataState === "sample")}>
             {dataMessage}
           </p>
 
@@ -889,10 +937,11 @@ export function HomeScreen({
             </div>
           ) : null}
 
+          <div className={styles.directory} hidden={detailOpen}>
           <section className="ledger-summary" aria-label="Müşteri özeti">
             <div>
               <span>Aktif müşteri</span>
-              <strong>{String(customerRows.filter((item) => item.lifecycleStatus === "active").length).padStart(2, "0")}</strong>
+              <strong>{String(customersForYear.filter((item) => item.lifecycleStatus === "active").length).padStart(2, "0")}</strong>
             </div>
             <div>
               <span>Bugün ziyaretli aktif müşteri</span>
@@ -913,7 +962,7 @@ export function HomeScreen({
                     : receivableSummary
                       ? summaryMoney(receivableSummary.overdue)
                       : "—"
-                  : String(customerRows.filter((item) => item.tone === "late").length).padStart(2, "0")}
+                  : String(customersForYear.filter((item) => item.tone === "late").length).padStart(2, "0")}
               </strong>
             </div>
             <div>
@@ -938,13 +987,28 @@ export function HomeScreen({
             >
               <div className="section-heading">
                 <div>
-                  <p className="section-kicker">Kayıt / {String(customerRows.length).padStart(2, "0")}</p>
+                  <p className="section-kicker">Kayıt / {String(visibleCustomers.length).padStart(2, "0")}</p>
                   <h2 id="customer-ledger-title">Müşteri kayıtları</h2>
                 </div>
                 <div className="ledger-tools" aria-label="Müşteri araçları">
+                  {capabilities.canReadContracts ? (
+                    <label className={styles.yearFilter}>
+                      <span>Sözleşme yılı</span>
+                      <select
+                        value={yearFilter}
+                        onChange={(event) => setYearFilter(event.target.value)}
+                      >
+                        {customerContractYears.map((year) => (
+                          <option key={year} value={year}>{year}</option>
+                        ))}
+                        <option value="all">Tümü</option>
+                      </select>
+                    </label>
+                  ) : null}
                   <label className="search-field">
                     <span className="sr-only">Müşteri ara</span>
                     <input
+                      ref={searchRef}
                       type="search"
                       placeholder="Müşteri ara"
                       value={query}
@@ -1008,18 +1072,23 @@ export function HomeScreen({
                       <tr key={customer.id}>
                         <td data-label="Müşteri">
                           <button
+                            id={`customer-open-${customer.id}`}
+                            aria-controls={capabilities.canOpenCustomerDetails ? "customer-detail" : undefined}
                             aria-expanded={selectedCustomerId === customer.id}
                             className="customer-link"
                             type="button"
-                            onClick={() =>
-                              setSelectedCustomerId((current) =>
-                                current === customer.id ? null : customer.id,
-                              )
-                            }
+                            onClick={() => openCustomer(customer.id)}
                           >
                             <strong>{customer.name}</strong>
                             <small>{customer.code}</small>
                           </button>
+                          {capabilities.canReadReceivables ? (
+                            capabilities.canOpenCustomerDetails ? (
+                              <button className="text-action" type="button" aria-label={`${customer.name} cari hesabını aç`} onClick={() => openCustomer(customer.id, "statement")}>Cari hesap</button>
+                            ) : (
+                              <Link className="text-action" href={`/finans?customerId=${encodeURIComponent(customer.id)}`} aria-label={`${customer.name} cari hesabını finansta aç`}>Cari hesap</Link>
+                            )
+                          ) : null}
                         </td>
                         <td className="customer-project-cell" data-label="Projeler">
                           {customer.projects.length > 0 ? (
@@ -1051,7 +1120,9 @@ export function HomeScreen({
                         <td className="empty-row" colSpan={6}>
                           {customerRows.length === 0
                             ? "Henüz müşteri kaydı yok. İlk müşteriyi ekleyerek başlayın."
-                            : "Arama veya filtreyle eşleşen kayıt bulunamadı."}
+                            : selectedYear && customersForYear.length === 0
+                              ? `${selectedYear} yılında geçerli sözleşmesi olan müşteri yok. Tüm müşterileri görmek için sözleşme yılından “Tümü” seçin.`
+                              : "Arama veya filtreyle eşleşen kayıt bulunamadı."}
                         </td>
                       </tr>
                     ) : null}
@@ -1062,7 +1133,25 @@ export function HomeScreen({
 
           </div>
 
+          </div>
+
           {selectedCustomer && capabilities.canOpenCustomerDetails ? (
+            <div className={styles.detail} id="customer-detail" ref={detailRef} tabIndex={-1} aria-label={`${selectedCustomer.name} müşteri ekranı`}>
+              <div className={styles.navigation}>
+                <button className={styles.backButton} type="button" onClick={() => setSelectedCustomerId(null)}>
+                  <span aria-hidden="true">←</span> Müşteri listesine dön
+                </button>
+                <label className={styles.customerSwitcher}>
+                  <span>Müşteri değiştir</span>
+                  <select value={selectedCustomer.id} onChange={(event) => setSelectedCustomerId(event.target.value)}>
+                    {!customersForYear.includes(selectedCustomer) ? (
+                      <option value={selectedCustomer.id}>{selectedCustomer.name}</option>
+                    ) : null}
+                    {customersForYear.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
+                  </select>
+                </label>
+                {capabilities.canReadVisits ? <p className={styles.nextVisit}>Sonraki ziyaret <strong>{selectedCustomer.visit}</strong></p> : null}
+              </div>
             <CustomerWorkspace
               key={selectedCustomer.id}
               customer={{
@@ -1079,10 +1168,14 @@ export function HomeScreen({
                 version: selectedCustomer.version,
               }}
               availableProjects={projects}
+              preferredYear={selectedYear}
+              activeTab={selectedCustomerTab}
+              onTabChange={setSelectedCustomerTab}
               capabilities={{
                 canLifecycleContracts: capabilities.canLifecycleContracts,
                 canLifecycleCustomers: capabilities.canLifecycleCustomers,
                 canReadAudit: capabilities.canReadAudit,
+                canReadReceivables: capabilities.canReadReceivables,
                 canWriteTasks: capabilities.canWriteTasks ?? false,
                 canWriteVisits: capabilities.canWriteVisits ?? false,
               }}
@@ -1091,6 +1184,7 @@ export function HomeScreen({
               onCustomerSaved={handleCustomerSaved}
               onVisitsSaved={handleVisitsSaved}
             />
+            </div>
           ) : selectedCustomer ? (
             <p className="workspace-selector-note" role="note">
               Bu müşteri için iletişim, sözleşme ve ziyaret ayrıntıları hesabınıza

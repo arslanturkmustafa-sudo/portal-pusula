@@ -58,7 +58,7 @@ const baseCustomer = {
   displayName: "Zevahir Home",
   email: null,
   id: customerId,
-  overview: { nextVisitOn: null },
+  overview: { contractYears: ["2027"], nextVisitOn: null },
   phone: null,
   projects: [],
   shortCode: "ZEVAHIR",
@@ -70,6 +70,7 @@ const capabilities = {
   canOpenCustomerDetails: true,
   canReadAudit: false,
   canReadBilling: false,
+  canReadContracts: true,
   canReadProjects: false,
   canReadReceivables: false,
   canReadVisits: true,
@@ -88,7 +89,7 @@ describe("HomeScreen authoritative visit summary refresh", () => {
     let customerRequestCount = 0;
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
-      if (url !== "/api/customers") {
+      if (url !== "/api/customers?relationship=customer") {
         throw new Error(`Unexpected request: ${url}`);
       }
       customerRequestCount += 1;
@@ -100,7 +101,7 @@ describe("HomeScreen authoritative visit summary refresh", () => {
       if (customerRequestCount === 4) return jsonResponse({}, 503);
       return jsonResponse({
         customers: [
-          { ...baseCustomer, overview: { nextVisitOn: istanbulToday() } },
+          { ...baseCustomer, overview: { ...baseCustomer.overview, nextVisitOn: istanbulToday() } },
         ],
       });
     });
@@ -113,7 +114,7 @@ describe("HomeScreen authoritative visit summary refresh", () => {
     expect(
       within(summary).getByText("Bugün ziyaretli aktif müşteri").parentElement,
     ).toHaveTextContent("00");
-    await user.click(screen.getByRole("button", { name: /Zevahir Home/u }));
+    await user.click(screen.getByRole("button", { name: /Zevahir Home/u, expanded: false }));
     const mutationButton = screen.getByRole("button", {
       name: "Test ziyaretini kaydet",
     });
@@ -125,7 +126,7 @@ describe("HomeScreen authoritative visit summary refresh", () => {
       newerRefresh.resolve(
         jsonResponse({
           customers: [
-            { ...baseCustomer, overview: { nextVisitOn: istanbulToday() } },
+            { ...baseCustomer, overview: { ...baseCustomer.overview, nextVisitOn: istanbulToday() } },
           ],
         }),
       );
@@ -173,7 +174,7 @@ describe("HomeScreen authoritative visit summary refresh", () => {
           summary: { outstanding: "100.0000", overdue: "100.0000" },
         });
       }
-      if (url !== "/api/customers") {
+      if (url !== "/api/customers?relationship=customer") {
         throw new Error(`Unexpected request: ${url}`);
       }
       customerRequestCount += 1;
@@ -196,11 +197,11 @@ describe("HomeScreen authoritative visit summary refresh", () => {
 
     const summary = await screen.findByRole("region", { name: "Müşteri özeti" });
     expect(screen.getByText("Gecikmiş ödeme")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Zevahir Home/u }));
+    await user.click(screen.getByRole("button", { name: /Zevahir Home/u, expanded: false }));
     await user.click(
       screen.getByRole("button", { name: "Test ziyaretini kaydet" }),
     );
-    await user.click(screen.getByRole("button", { name: /İkinci Firma/u }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Müşteri değiştir" }), secondCustomer.id);
     await user.click(
       screen.getByRole("button", { name: "Test ziyaretini kaydet" }),
     );
@@ -208,7 +209,7 @@ describe("HomeScreen authoritative visit summary refresh", () => {
 
     const bothUpdated = [baseCustomer, secondCustomer].map((customer) => ({
       ...customer,
-      overview: { nextVisitOn: istanbulToday() },
+      overview: { ...customer.overview, nextVisitOn: istanbulToday() },
     }));
     await act(async () => {
       newerRefresh.resolve(jsonResponse({ customers: bothUpdated }));

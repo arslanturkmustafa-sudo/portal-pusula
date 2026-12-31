@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { PortalPageHeader } from "@/components/portal/portal-page-header";
+import { PushNotificationSettings } from "@/components/home/push-notification-settings";
+import { GoogleCalendarSettings } from "@/components/home/google-calendar-settings";
 import { redirectToPortalLogin } from "@/platform/navigation/portal-return-path";
 
 import styles from "./notification-settings-workspace.module.css";
@@ -155,12 +157,15 @@ export function NotificationSettingsWorkspace() {
             </svg>
             <span>
               <strong>Bildirimler</strong>
-              <small>E-posta teslimatı</small>
+              <small>Telefon, takvim ve e-posta</small>
             </span>
           </Link>
         </aside>
 
-        <section className={styles.panel} aria-labelledby="notification-settings-title">
+        <div className={styles.channels}>
+          <PushNotificationSettings />
+          <GoogleCalendarSettings />
+          <section className={styles.panel} aria-labelledby="notification-settings-title">
           <header className={styles.panelHeader}>
             <div className={styles.mailIcon} aria-hidden="true">
               <svg fill="none" viewBox="0 0 24 24">
@@ -172,7 +177,7 @@ export function NotificationSettingsWorkspace() {
               <p>Bildirim kanalı</p>
               <h2 id="notification-settings-title">E-posta bildirimleri</h2>
               <span>
-                Günlük iş özetleri ve yeni gider kayıtları belirlediğiniz adrese gönderilir.
+                Sabah iş özetinin gönderileceği e-posta adresini belirleyin.
               </span>
             </div>
           </header>
@@ -206,7 +211,7 @@ export function NotificationSettingsWorkspace() {
               <div className={styles.deliveryStatus}>
                 <span className={styles.statusDot} aria-hidden="true" />
                 <span>
-                  <strong>E-posta teslimatı açık</strong>
+                  <strong>Özet için kayıtlı e-posta adresi</strong>
                   <small>
                     {settings.usesAccountEmail
                       ? "Şu anda sahip hesabının giriş e-postası kullanılıyor."
@@ -236,7 +241,7 @@ export function NotificationSettingsWorkspace() {
                   value={recipientEmail}
                 />
                 <small id="notification-email-help">
-                  Portal bildirimleri yalnız bu adrese gönderilir. Giriş e-posta adresiniz değişmez.
+                  Sabah özeti için bu adres kullanılır. Giriş e-posta adresiniz değişmez.
                 </small>
               </div>
 
@@ -258,7 +263,8 @@ export function NotificationSettingsWorkspace() {
               </div>
             </form>
           ) : null}
-        </section>
+          </section>
+        </div>
       </div>
     </>
   );

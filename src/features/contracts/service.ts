@@ -609,13 +609,12 @@ export async function replaceMonthlyVisitPlan(
         !requestedIds.has(visit.id),
     );
     const after = [...preserved, ...persistedRequested].sort((left, right) =>
-      left.committedOn === right.committedOn
-        ? left.id.localeCompare(right.id)
-        : left.committedOn.localeCompare(right.committedOn),
+      left.committedOn.localeCompare(right.committedOn) ||
+      Number(left.internalPlannedAtUtc === null) -
+        Number(right.internalPlannedAtUtc === null) ||
+      (left.internalPlannedAtUtc ?? "").localeCompare(right.internalPlannedAtUtc ?? "") ||
+      left.id.localeCompare(right.id),
     );
-    if (new Set(after.map((visit) => visit.committedOn)).size !== after.length) {
-      throw new VisitDayConflictError();
-    }
 
     if (sameVisitPlan(existing, after)) {
       return monthlyPlan(contractId, month, existing);

@@ -23,6 +23,7 @@ export default async function CustomersPage() {
             can("projects.read") &&
             can("visits.read"),
           canReadBilling: can("contracts.billing.read"),
+          canReadContracts: can("contracts.read"),
           canReadProjects: can("projects.read"),
           canReadReceivables: can("finance.receivables.read"),
           canReadVisits: can("visits.read"),

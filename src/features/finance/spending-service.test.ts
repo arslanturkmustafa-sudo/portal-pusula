@@ -317,20 +317,7 @@ describe("spending service", () => {
     expect(mocks.listActiveOwnerEmailRecipients).not.toHaveBeenCalled();
   });
 
-  it("enqueues one deterministic email for each active owner on new expense creation", async () => {
-    const firstOwnerId = "10000000-0000-4000-8000-000000000001";
-    const secondOwnerId = "10000000-0000-4000-8000-000000000002";
-    mocks.listActiveOwnerEmailRecipients.mockResolvedValue([
-      { displayName: "Birinci Yönetici", email: "birinci@example.com", id: firstOwnerId },
-      { displayName: "İkinci Yönetici", email: "ikinci@example.com", id: secondOwnerId },
-    ]);
-    const message = {
-      html: "<p>Yeni gider kaydı</p>",
-      subject: "Yeni gider kaydı",
-      text: "Yeni gider kaydı",
-    };
-    mocks.buildExpenseCreatedEmail.mockReturnValue(message);
-
+  it("preserves expense, installments, and audit without sending expense emails even with a legacy flag", async () => {
     const result = await createExpense(
       {} as Pool,
       {
@@ -353,28 +340,12 @@ describe("spending service", () => {
       { ...context, emailNotificationsEnabled: true },
     );
 
-    expect(mocks.buildExpenseCreatedEmail).toHaveBeenCalledWith(result.expense);
-    expect(mocks.enqueueEmailDelivery).toHaveBeenCalledTimes(2);
-    expect(mocks.enqueueEmailDelivery).toHaveBeenNthCalledWith(
-      1,
-      expect.anything(),
-      {
-        availableAtUtc: nowSql,
-        idempotencyKey: `expense-created:${result.expense.id}:${firstOwnerId}`,
-        message,
-        recipientAccountId: firstOwnerId,
-      },
-    );
-    expect(mocks.enqueueEmailDelivery).toHaveBeenNthCalledWith(
-      2,
-      expect.anything(),
-      {
-        availableAtUtc: nowSql,
-        idempotencyKey: `expense-created:${result.expense.id}:${secondOwnerId}`,
-        message,
-        recipientAccountId: secondOwnerId,
-      },
-    );
+    expect(result).toMatchObject({ created: true, expense: { totalAmount: "120.0000" } });
+    expect(mocks.insertCardInstallmentRecords.mock.calls[0]?.[1]).toHaveLength(3);
+    expect(mocks.appendAuditEvent).toHaveBeenCalledOnce();
+    expect(mocks.listActiveOwnerEmailRecipients).not.toHaveBeenCalled();
+    expect(mocks.buildExpenseCreatedEmail).not.toHaveBeenCalled();
+    expect(mocks.enqueueEmailDelivery).not.toHaveBeenCalled();
   });
 
   it("records a cash expense against the explicitly selected cash account", async () => {

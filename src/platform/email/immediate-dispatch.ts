@@ -1,28 +1,27 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import type { Pool } from "mysql2/promise";
 
 import { after } from "next/server";
 
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
 import { getEmailEnvironment } from "@/platform/config/email-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { defaultBackoffPolicy } from "@/platform/jobs/backoff";
 import { systemClock } from "@/platform/jobs/time";
 import { requestLogger } from "@/platform/logging/logger";
 import {
   dispatchOutboxBatch,
-  productionOutboxAdapterRegistry,
+  productionOutboxAdaptersForPool,
 } from "@/platform/outbox";
 
-export function scheduleEmailOutboxDispatch(correlationId: string): void {
+export function scheduleEmailOutboxDispatch(correlationId: string, pool: Pool): void {
   after(async () => {
     try {
       if (!getEmailEnvironment().enabled) return;
       await dispatchOutboxBatch(
-        getPlatformDatabasePool(getDatabaseProbeEnvironment()),
+        pool,
         {
-          adapters: productionOutboxAdapterRegistry,
+          adapters: productionOutboxAdaptersForPool(pool),
           backoffPolicy: defaultBackoffPolicy,
           batchSize: 1,
           clock: systemClock,

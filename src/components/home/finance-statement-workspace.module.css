@@ -1,0 +1,213 @@
+.workspace {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem 0 2.5rem;
+}
+
+.panel {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  padding: clamp(1rem, 2.2vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  background: var(--sheet);
+}
+
+.panel h2,
+.panel h3,
+.panel p {
+  margin: 0;
+}
+
+.panel p,
+.heading > span,
+.small {
+  color: var(--ink-soft);
+}
+
+.heading,
+.actions,
+.pagination,
+.saveBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+}
+
+.heading,
+.saveBar {
+  justify-content: space-between;
+}
+
+.heading > span,
+.pagination,
+.fileName,
+.small {
+  font-size: 0.83rem;
+}
+
+.fields {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.field {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.field input,
+.field select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.55rem;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+}
+
+.field input[type="file"]::file-selector-button {
+  padding: 0.37rem 0.7rem;
+  margin-inline-end: 0.65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.35rem;
+  background: var(--sheet-soft);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.fileName {
+  overflow-wrap: anywhere;
+}
+
+.reviewControls {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mapping,
+.issues {
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  padding: 0.75rem;
+  background: var(--sheet-soft);
+}
+
+.mapping summary,
+.issues summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.mapping > div {
+  margin-top: 0.75rem;
+}
+
+.issues ul {
+  padding-inline-start: 1.25rem;
+  margin: 0.6rem 0;
+}
+
+.preview {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+
+.tableViewport {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+}
+
+.table {
+  min-width: min(33rem, 100%);
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.table th,
+.table td {
+  padding: 0.65rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+.table th {
+  background: var(--sheet-soft);
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.table td {
+  overflow-wrap: anywhere;
+}
+
+.table th:last-child,
+.table td:last-child {
+  text-align: right;
+}
+
+.table .amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.table input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  vertical-align: middle;
+  accent-color: var(--ink);
+}
+
+.pagination {
+  justify-content: flex-end;
+}
+
+.saveBar {
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+
+.panel .error,
+.panel .success {
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.55rem;
+}
+
+.panel .error {
+  color: #8b2920;
+  background: #fff0ed;
+}
+
+.panel .success {
+  color: #16543a;
+  background: #e9f5ed;
+}
+
+@media (max-width: 42rem) {
+  .table th,
+  .table td {
+    padding: 0.55rem;
+  }
+
+  .saveBar button {
+    width: 100%;
+  }
+}

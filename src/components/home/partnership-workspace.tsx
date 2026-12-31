@@ -23,7 +23,11 @@ type ProjectDto = Readonly<{
 }>;
 type CommissionMode = "partner_only" | "user_one_side" | "user_both";
 type CommissionStatus = "agency_collected" | "cancelled" | "expected" | "paid";
+type PaymentAccountDto = Readonly<{ id: string; displayName: string; accountType: "bank" | "cash"; status: "active" | "inactive" }>;
 type CommissionDto = Readonly<{
+  paymentAccountId: string | null;
+  paymentAccountName: string | null;
+  financeTransactionId: string | null;
   agencyCollectedOn: string | null;
   closedOn: string;
   commissionBasisAmount: string;
@@ -43,6 +47,7 @@ type CommissionDto = Readonly<{
 }>;
 type ContributionStatus = "cancelled" | "expected" | "partial" | "received";
 type ContributionReceiptDto = Readonly<{
+  paymentAccountName: string | null;
   amount: string;
   contributionId: string;
   id: string;
@@ -68,6 +73,7 @@ type ContributionDto = Readonly<{
   version: number;
 }>;
 type CommissionDraft = {
+  paymentAccountId: string;
   agencyCollectedOn: string;
   closedOn: string;
   commissionBasisAmount: string;
@@ -88,7 +94,7 @@ type ContributionDraft = {
   projectId: string;
   status: ContributionStatus;
 };
-type ReceiptDraft = { amount: string; note: string; receivedOn: string };
+type ReceiptDraft = { paymentAccountId: string; amount: string; note: string; receivedOn: string };
 
 const modeLabels: Readonly<Record<CommissionMode, string>> = {
   partner_only: "Ortak işlemi tek başına getirdi · %10",
@@ -173,6 +179,7 @@ function defaultProjectId(projects: readonly ProjectDto[]): string {
 
 function emptyCommission(projects: readonly ProjectDto[]): CommissionDraft {
   return {
+    paymentAccountId: "",
     agencyCollectedOn: "",
     closedOn: istanbulToday(),
     commissionBasisAmount: "",
@@ -201,6 +208,7 @@ function emptyContribution(projects: readonly ProjectDto[]): ContributionDraft {
 
 function commissionDraft(record: CommissionDto): CommissionDraft {
   return {
+    paymentAccountId: record.paymentAccountId ?? "",
     agencyCollectedOn: record.agencyCollectedOn ?? "",
     closedOn: record.closedOn,
     commissionBasisAmount: editableMoney(record.commissionBasisAmount),
@@ -236,6 +244,10 @@ function calculateShare(amount: string, mode: CommissionMode): string {
 
 function errorMessage(status: string | undefined, kind: "commission" | "contribution"): string {
   const messages: Readonly<Record<string, string>> = {
+    payment_account_required: "Paranın geldiği banka hesabını veya kasayı seçin.",
+    finance_account_not_found: "Seçilen hesap bu işletmede bulunamadı. Sayfayı yenileyin.",
+    finance_account_inactive: "Seçilen hesap kapalı. Aktif bir banka hesabı veya kasa seçin.",
+    finance_transaction_before_account_opening: "Tahsilat tarihi seçilen hesabın açılış tarihinden önce olamaz.",
     future_actual_date: "Gerçekleşen tahsilat veya ödeme tarihi bugünden ileri olamaz.",
     idempotency_conflict: "Aynı kayıt anahtarı farklı bilgilerle kullanılmış. Formu kapatıp yeniden açın.",
     month_conflict: "Bu ortaklık projesi ve ay için katkı kaydı zaten var.",
@@ -263,6 +275,7 @@ const fullPartnershipCapabilities: NonNullable<PartnershipWorkspaceProps["capabi
 export function PartnershipWorkspace({
   capabilities = fullPartnershipCapabilities,
 }: PartnershipWorkspaceProps = {}) {
+  const [accounts, setAccounts] = useState<readonly PaymentAccountDto[]>([]);
   const [projects, setProjects] = useState<readonly ProjectDto[]>([]);
   const [commissions, setCommissions] = useState<readonly CommissionDto[]>([]);
   const [contributions, setContributions] = useState<readonly ContributionDto[]>([]);
@@ -275,7 +288,7 @@ export function PartnershipWorkspace({
   const [receiptEditor, setReceiptEditor] = useState<ContributionDto | null>(null);
   const [commissionForm, setCommissionForm] = useState<CommissionDraft>(() => emptyCommission([]));
   const [contributionForm, setContributionForm] = useState<ContributionDraft>(() => emptyContribution([]));
-  const [receiptForm, setReceiptForm] = useState<ReceiptDraft>({ amount: "", note: "", receivedOn: istanbulToday() });
+  const [receiptForm, setReceiptForm] = useState<ReceiptDraft>({ paymentAccountId: "", amount: "", note: "", receivedOn: istanbulToday() });
   const [saveState, setSaveState] = useState<"commission" | "contribution" | "receipt" | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -293,7 +306,7 @@ export function PartnershipWorkspace({
     const commissionResponse = await fetch("/api/finance/partnership/commissions", { cache: "no-store", credentials: "same-origin", signal });
     if (commissionResponse.status === 401) return redirectToLogin();
     if (!commissionResponse.ok) throw new Error("Commissions unavailable");
-    const commissionPayload = (await commissionResponse.json()) as { commissions?: CommissionDto[] };
+    const commissionPayload = (await commissionResponse.json()) as { commissions?: CommissionDto[]; accounts?: PaymentAccountDto[] };
 
     const contributionResponse = await fetch("/api/finance/partnership/contributions", { cache: "no-store", credentials: "same-origin", signal });
     if (contributionResponse.status === 401) return redirectToLogin();
@@ -305,6 +318,7 @@ export function PartnershipWorkspace({
     }
     setProjects(partnershipProjects);
     setCommissions(commissionPayload.commissions);
+    setAccounts(commissionPayload.accounts ?? []);
     setContributions(contributionPayload.contributions);
     setProjectFilter((current) => current === "all" && partnershipProjects.length === 1 ? partnershipProjects[0]?.id ?? "all" : current);
     setLoadState("ready");
@@ -388,7 +402,7 @@ export function PartnershipWorkspace({
     setReceiptEditor(record);
     setCommissionEditor(null);
     setContributionEditor(null);
-    setReceiptForm({ amount: "", note: "", receivedOn: istanbulToday() });
+    setReceiptForm({ paymentAccountId: "", amount: "", note: "", receivedOn: istanbulToday() });
     setFormError(null);
     receiptOperation.current = null;
   }
@@ -409,6 +423,7 @@ export function PartnershipWorkspace({
     const existing = commissionEditor === "new" ? null : commissionEditor;
     if (existing === null && commissionOperation.current === null) commissionOperation.current = globalThis.crypto.randomUUID();
     const body = {
+      paymentAccountId: commissionForm.status === "paid" ? nullable(commissionForm.paymentAccountId) : null,
       agencyCollectedOn: nullable(commissionForm.agencyCollectedOn),
       closedOn: commissionForm.closedOn,
       commissionBasisAmount: canonicalMoney(commissionForm.commissionBasisAmount),
@@ -501,6 +516,7 @@ export function PartnershipWorkspace({
     }
     if (receiptOperation.current === null) receiptOperation.current = globalThis.crypto.randomUUID();
     const body = {
+      paymentAccountId: receiptForm.paymentAccountId,
       amount: canonicalMoney(receiptForm.amount),
       clientOperationKey: receiptOperation.current,
       note: nullable(receiptForm.note),
@@ -523,6 +539,10 @@ export function PartnershipWorkspace({
       };
       if (!response.ok || payload.contribution === undefined || payload.receipt === undefined) {
         const receiptMessages: Readonly<Record<string, string>> = {
+    payment_account_required: "Paranın geldiği banka hesabını veya kasayı seçin.",
+    finance_account_not_found: "Seçilen hesap bu işletmede bulunamadı. Sayfayı yenileyin.",
+    finance_account_inactive: "Seçilen hesap kapalı. Aktif bir banka hesabı veya kasa seçin.",
+    finance_transaction_before_account_opening: "Tahsilat tarihi seçilen hesabın açılış tarihinden önce olamaz.",
           contribution_closed: "Tamamlanmış veya iptal edilmiş katkıya yeni tahsilat eklenemez.",
           future_actual_date: "Gerçekleşen tahsilat tarihi bugünden ileri olamaz.",
           idempotency_conflict: "Aynı tahsilat anahtarı farklı bilgilerle kullanılmış. Formu kapatıp yeniden açın.",
@@ -608,6 +628,9 @@ export function PartnershipWorkspace({
             <label><span>Durum</span><select value={commissionForm.status} onChange={(event) => { const status = event.target.value as CommissionStatus; const today = istanbulToday(); setCommissionForm((value) => ({ ...value, agencyCollectedOn: status === "expected" || status === "cancelled" ? "" : value.agencyCollectedOn || today, paidOn: status === "paid" ? value.paidOn || today : "", status })); }}>{commissionStatusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
             {commissionForm.status === "agency_collected" || commissionForm.status === "paid" ? <label><span>Ajans tahsil tarihi</span><input max={istanbulToday()} required type="date" value={commissionForm.agencyCollectedOn} onChange={(event) => setCommissionForm((value) => ({ ...value, agencyCollectedOn: event.target.value }))} /></label> : null}
             {commissionForm.status === "paid" ? <label><span>Payımın ödeme tarihi</span><input max={istanbulToday()} required type="date" value={commissionForm.paidOn} onChange={(event) => setCommissionForm((value) => ({ ...value, paidOn: event.target.value }))} /></label> : null}
+            {commissionForm.status === "paid" ? <label><span>Paranın geldiği hesap / kasa</span><select required={!(commissionEditor !== "new" && commissionEditor.status === "paid" && !commissionEditor.financeTransactionId)} value={commissionForm.paymentAccountId} onChange={(event) => setCommissionForm((value) => ({ ...value, paymentAccountId: event.target.value }))}><option value="">Hesap / kasa seçin</option>{accounts.filter((account) => account.status === "active" || account.id === commissionForm.paymentAccountId).map((account) => <option disabled={account.status !== "active"} key={account.id} value={account.id}>{account.displayName} · {account.accountType === "bank" ? "Banka" : "Kasa"}{account.status !== "active" ? " (kapalı)" : ""}</option>)}</select></label> : null}
+            {commissionForm.status === "paid" && commissionEditor !== "new" && commissionEditor.status === "paid" && !commissionEditor.financeTransactionId ? <p className={styles.wide}>Bu eski ödeme bir hesaba bağlı değil. Hesap seçip kaydetmek bakiyeye yeni giriş ekler; daha önce elle işlediyseniz yeniden eklemeyin.</p> : null}
+            {commissionForm.status === "paid" && !accounts.some((account) => account.status === "active") ? <p className={styles.wide}>Ödeme için önce Hesaplar bölümünden banka hesabı veya kasa ekleyin.</p> : null}
             <label className={styles.wide}><span>İç not</span><textarea maxLength={2000} rows={2} value={commissionForm.note} onChange={(event) => setCommissionForm((value) => ({ ...value, note: event.target.value }))} /></label>
             {formError ? <p className={styles.formError} role="alert">{formError}</p> : null}
             <div className={styles.formActions}><button className={styles.textButton} disabled={saveState !== null} type="button" onClick={closeEditors}>Vazgeç</button><button disabled={saveState !== null} type="submit">{saveState === "commission" ? "Kaydediliyor…" : "Komisyonu kaydet"}</button></div>
@@ -642,6 +665,8 @@ export function PartnershipWorkspace({
           </div>
           <form className={styles.form} onSubmit={(event) => void submitReceipt(event)}>
             <label><span>Tahsil edilen tutar (₺)</span><input autoFocus inputMode="decimal" required value={receiptForm.amount} onChange={(event) => setReceiptForm((value) => ({ ...value, amount: event.target.value }))} /></label>
+            <label><span>Paranın geldiği hesap / kasa</span><select required value={receiptForm.paymentAccountId} onChange={(event) => setReceiptForm((value) => ({ ...value, paymentAccountId: event.target.value }))}><option value="">Hesap / kasa seçin</option>{accounts.filter((account) => account.status === "active" || account.id === receiptForm.paymentAccountId).map((account) => <option disabled={account.status !== "active"} key={account.id} value={account.id}>{account.displayName} · {account.accountType === "bank" ? "Banka" : "Kasa"}{account.status !== "active" ? " (kapalı)" : ""}</option>)}</select></label>
+            {!accounts.some((account) => account.status === "active") ? <p className={styles.wide}>Tahsilat için önce Hesaplar bölümünden banka hesabı veya kasa ekleyin.</p> : null}
             <label><span>Tahsil tarihi</span><input max={istanbulToday()} required type="date" value={receiptForm.receivedOn} onChange={(event) => setReceiptForm((value) => ({ ...value, receivedOn: event.target.value }))} /></label>
             <label className={styles.wide}><span>Tahsilat notu</span><textarea maxLength={2000} rows={2} value={receiptForm.note} onChange={(event) => setReceiptForm((value) => ({ ...value, note: event.target.value }))} /></label>
             {formError ? <p className={styles.formError} role="alert">{formError}</p> : null}
@@ -650,7 +675,7 @@ export function PartnershipWorkspace({
         </section>
       ) : null}
 
-      <section className={styles.ledger} aria-labelledby="commission-ledger-title"><div className={styles.sectionHeading}><div><p className={styles.kicker}>İşlem bazlı</p><h3 id="commission-ledger-title">Komisyon payları</h3></div><span>{visibleCommissions.length} kayıt</span></div><div className={styles.tableWrap}><table aria-label="Ortaklık komisyon kayıtları"><thead><tr><th>İşlem</th><th>Katkı / oran</th><th>Esas komisyon</th><th>Net payım</th><th>Durum</th><th>İşlem</th></tr></thead><tbody>{visibleCommissions.map((record) => <tr key={record.id}><td data-label="İşlem"><strong>{record.description}</strong><small>{record.transactionType === "sale" ? "Satış" : "Kiralama"} · {formatDate(record.closedOn)} · {record.projectName}</small></td><td data-label="Katkı / oran">{modeLabels[record.contributionMode]} </td><td data-label="Esas komisyon">{formatMoney(record.commissionBasisAmount)}</td><td data-label="Net payım"><strong>{formatMoney(record.shareAmount)}</strong></td><td data-label="Durum"><span className={`${styles.status} ${styles[record.status]}`}>{commissionStatusLabels[record.status]}</span>{record.paidOn ? <small>{formatDate(record.paidOn)}</small> : record.agencyCollectedOn ? <small>{formatDate(record.agencyCollectedOn)}</small> : null}</td><td data-label="İşlem"><button className={styles.rowAction} type="button" onClick={() => openCommission(record)}>Düzenle</button></td></tr>)}{visibleCommissions.length === 0 ? <tr><td className={styles.empty} colSpan={6}>{loadState === "loading" ? "Komisyonlar yükleniyor…" : "Bu kapsamda komisyon kaydı yok."}</td></tr> : null}</tbody></table></div></section>
+      <section className={styles.ledger} aria-labelledby="commission-ledger-title"><div className={styles.sectionHeading}><div><p className={styles.kicker}>İşlem bazlı</p><h3 id="commission-ledger-title">Komisyon payları</h3></div><span>{visibleCommissions.length} kayıt</span></div><div className={styles.tableWrap}><table aria-label="Ortaklık komisyon kayıtları"><thead><tr><th>İşlem</th><th>Katkı / oran</th><th>Esas komisyon</th><th>Net payım</th><th>Durum</th><th>İşlem</th></tr></thead><tbody>{visibleCommissions.map((record) => <tr key={record.id}><td data-label="İşlem"><strong>{record.description}</strong><small>{record.transactionType === "sale" ? "Satış" : "Kiralama"} · {formatDate(record.closedOn)} · {record.projectName}</small></td><td data-label="Katkı / oran">{modeLabels[record.contributionMode]} </td><td data-label="Esas komisyon">{formatMoney(record.commissionBasisAmount)}</td><td data-label="Net payım"><strong>{formatMoney(record.shareAmount)}</strong></td><td data-label="Durum"><span className={`${styles.status} ${styles[record.status]}`}>{commissionStatusLabels[record.status]}</span>{record.paidOn ? <small>{formatDate(record.paidOn)} · {record.paymentAccountName ?? "Hesaba işlenmemiş eski kayıt"}</small> : record.agencyCollectedOn ? <small>{formatDate(record.agencyCollectedOn)}</small> : null}</td><td data-label="İşlem"><button className={styles.rowAction} type="button" onClick={() => openCommission(record)}>Düzenle</button></td></tr>)}{visibleCommissions.length === 0 ? <tr><td className={styles.empty} colSpan={6}>{loadState === "loading" ? "Komisyonlar yükleniyor…" : "Bu kapsamda komisyon kaydı yok."}</td></tr> : null}</tbody></table></div></section>
 
       <section className={styles.ledger} aria-labelledby="contribution-ledger-title">
         <div className={styles.sectionHeading}>
@@ -669,7 +694,7 @@ export function PartnershipWorkspace({
                   <td data-label="Alınan / tarihçe">
                     <strong>{formatMoney(record.receivedAmount)}</strong>
                     {record.receipts.map((receipt) => <div key={receipt.id}>
-                      <small>{formatDate(receipt.receivedOn)} · {formatMoney(receipt.amount)}</small>
+                      <small>{receipt.entryType === "reversal" ? "Geri alma · " : ""}{formatDate(receipt.receivedOn)} · {formatMoney(receipt.amount)} · {receipt.paymentAccountName ?? "Hesaba işlenmemiş eski kayıt"}</small>
                       <RecordLifecycleControls
                         actions={capabilities.canReversePartnership && (receipt.entryType ?? "receipt") === "receipt" && !record.receipts.some((entry) => entry.entryType === "reversal" && entry.reversalOfId === receipt.id) ? [{
                           description: "Bu tahsilatı silmeden ters kayıtla dengeler; katkı toplamı yeniden hesaplanır.",

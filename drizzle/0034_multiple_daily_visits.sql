@@ -1,0 +1,1 @@
+ALTER TABLE `monthly_visit_commitment` DROP INDEX `uq_monthly_visit_contract_day`;

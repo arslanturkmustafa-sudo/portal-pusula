@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -10,8 +11,6 @@ import {
 } from "@/features/account";
 import { hasPermission } from "@/platform/auth/permissions";
 import { authenticatePrincipalRequest } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import {
   isJsonWriteRequest,
@@ -55,10 +54,10 @@ export async function PATCH(
   try {
     const { id } = await context.params;
     const input = updateManagedUserInputSchema.parse(
-      await readJsonWriteBody(request, 16_384),
+      await readJsonWriteBody(request, 32_768),
     );
     const user = await updateManagedUser(
-      getPlatformDatabasePool(getDatabaseProbeEnvironment()),
+      await getWorkspaceDatabasePool(principal),
       id,
       input,
       {

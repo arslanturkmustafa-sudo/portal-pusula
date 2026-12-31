@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 
 import { createPool, type Pool } from "mysql2/promise";
 
@@ -9,16 +10,20 @@ const PLATFORM_CONNECT_TIMEOUT_MS = 2_000;
 const PLATFORM_IDLE_TIMEOUT_MS = 30_000;
 const PLATFORM_QUEUE_LIMIT = 16;
 
-let platformPool: Pool | undefined;
+const platformPools = new Map<string, Pool>();
 
 /**
- * The job/outbox candidate shares one deliberately small server-only pool.
+ * Each database has a separate, deliberately small server-only pool.
  * The advisory lock occupies one connection while bounded work uses the other.
  */
 export function getPlatformDatabasePool(
   environment: DatabaseProbeEnvironment,
 ): Pool {
+  const key = createHash("sha256").update(JSON.stringify(environment)).digest("hex");
+  let platformPool = platformPools.get(key);
   if (!platformPool) {
+    // Bound the number of persistent pools as well as connections per pool.
+    if (platformPools.size >= 24) throw new Error("Database pool capacity reached.");
     platformPool = createPool({
       host: environment.DB_HOST,
       port: environment.DB_PORT,
@@ -36,6 +41,7 @@ export function getPlatformDatabasePool(
       enableKeepAlive: false,
       multipleStatements: false,
     });
+    platformPools.set(key, platformPool);
   }
   registerMySqlPoolDatabase(platformPool, environment.DB_NAME);
 

@@ -1,3 +1,4 @@
+import type { CustomerScope } from "@/platform/auth/customer-access";
 import { type ProjectScope, projectScopeSql } from "@/platform/auth/project-access";
 import "server-only";
 
@@ -25,6 +26,7 @@ export type TaskRecurrenceFrequency = RecurrenceFrequency;
 
 export type WorkTaskState = ArchiveMetadata & Readonly<{
   assigneeUserAccountId: string | null;
+  assigneeName?: string | null;
   completedAtUtc: string | null;
   createdAtUtc: string;
   customerId: string | null;
@@ -47,6 +49,7 @@ export type WorkTaskState = ArchiveMetadata & Readonly<{
 export type WorkTask = WorkTaskState &
   Readonly<{
     assigneeEmail: string | null;
+    assigneeDisplayName?: string | null;
     customerCode: string | null;
     customerName: string | null;
     projectCode: string | null;
@@ -60,6 +63,7 @@ type WorkTaskStateRow = RowDataPacket & {
   archived_at_utc: string | Date | null;
   archived_by_user_account_id: string | null;
   assignee_user_account_id: string | null;
+  assignee_name: string | null;
   completed_at_utc: string | Date | null;
   created_at_utc: string | Date;
   customer_id: string | null;
@@ -85,6 +89,7 @@ type WorkTaskRow = WorkTaskStateRow & {
   bypusula_company_name: string | null;
   bypusula_step_key: string | null;
   assignee_email: string | null;
+  assignee_display_name: string | null;
   customer_code: string | null;
   customer_name: string | null;
   linked_visit_id: string | null;
@@ -162,6 +167,7 @@ function mapTaskState(row: WorkTaskStateRow): WorkTaskState {
   return {
     ...mapArchiveMetadata(row),
     assigneeUserAccountId: row.assignee_user_account_id,
+    assigneeName: row.assignee_name ?? null,
     completedAtUtc:
       row.completed_at_utc === null
         ? null
@@ -211,6 +217,7 @@ function mapWorkTask(row: WorkTaskRow): WorkTask {
   return {
     ...mapTaskState(row),
     assigneeEmail: row.assignee_email,
+    assigneeDisplayName: row.assignee_display_name ?? null,
     customerCode: row.customer_code,
     customerName: row.customer_name,
     projectCode: row.project_code,
@@ -226,7 +233,7 @@ function mapWorkTask(row: WorkTaskRow): WorkTask {
 }
 
 const TASK_STATE_COLUMNS = `
-  task.id, task.customer_id, task.assignee_user_account_id,
+  task.id, task.customer_id, task.assignee_user_account_id, task.assignee_name,
   task_link.project_id,
   task.title, task.description, task.status, task.priority, task.due_on,
   task.recurrence_frequency, task.recurrence_anchor_day,
@@ -242,6 +249,7 @@ const TASK_PROJECTION_COLUMNS = `${TASK_STATE_COLUMNS},
   project.display_name AS project_name,
   project.short_code AS project_code,
   assignee.email AS assignee_email,
+  assignee.display_name AS assignee_display_name,
   task_visit.visit_id AS linked_visit_id,
   bypusula.id AS bypusula_id, bypusula.analysis_id AS bypusula_analysis_id,
   bypusula.company_name AS bypusula_company_name,
@@ -261,12 +269,14 @@ const TASK_PROJECTION_JOIN = `
 export async function listTaskRecords(
   connection: PoolConnection,
   projectIds: ProjectScope = null,
+  customerIds: CustomerScope = null,
 ): Promise<readonly WorkTask[]> {
   const scope = projectScopeSql("task_link.project_id", projectIds);
+  const firms = projectScopeSql("task.customer_id", customerIds);
   const [rows] = await connection.execute<WorkTaskRow[]>(
     `SELECT ${TASK_PROJECTION_COLUMNS}
        ${TASK_PROJECTION_JOIN}
-      WHERE ${scope.sql}
+      WHERE ${scope.sql} AND ${firms.sql}
       ORDER BY task.archived_at_utc IS NULL DESC,
                FIELD(task.status, 'backlog', 'todo', 'in_progress', 'blocked', 'done', 'cancelled'),
                FIELD(task.priority, 'urgent', 'high', 'normal', 'low'),
@@ -274,7 +284,7 @@ export async function listTaskRecords(
                task.due_on ASC,
                task.updated_at_utc DESC,
                task.id ASC`,
-    scope.values,
+    [...scope.values, ...firms.values],
   );
   return rows.map(mapWorkTask);
 }
@@ -314,17 +324,18 @@ export async function insertTaskRecord(
 ): Promise<void> {
   const [result] = await connection.execute<ResultSetHeader>(
     `INSERT INTO work_task
-       (id, customer_id, assignee_user_account_id, title, description,
+       (id, customer_id, assignee_user_account_id, assignee_name, title, description,
         status, priority, due_on, recurrence_frequency,
         recurrence_anchor_day, recurrence_ends_on, recurrence_series_id,
         recurrence_generated_from_task_id, completed_at_utc, version,
         archive_reason, archived_at_utc, archived_by_user_account_id,
         created_at_utc, updated_at_utc)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       task.id,
       task.customerId,
       task.assigneeUserAccountId,
+      task.assigneeName ?? null,
       task.title,
       task.description,
       task.status,
@@ -354,7 +365,7 @@ export async function updateTaskRecord(
 ): Promise<boolean> {
   const [result] = await connection.execute<ResultSetHeader>(
     `UPDATE work_task
-        SET customer_id = ?, assignee_user_account_id = ?, title = ?,
+        SET customer_id = ?, assignee_user_account_id = ?, assignee_name = ?, title = ?,
             description = ?, status = ?, priority = ?, due_on = ?,
             recurrence_frequency = ?, recurrence_anchor_day = ?,
             recurrence_ends_on = ?, recurrence_series_id = ?,
@@ -365,6 +376,7 @@ export async function updateTaskRecord(
     [
       task.customerId,
       task.assigneeUserAccountId,
+      task.assigneeName ?? null,
       task.title,
       task.description,
       task.status,

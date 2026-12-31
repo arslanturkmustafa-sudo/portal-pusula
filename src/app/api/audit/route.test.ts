@@ -143,3 +143,5 @@ describe("GET /api/audit", () => {
     expect(JSON.stringify(mocks.error.mock.calls)).not.toContain("sentinel");
   });
 });
+
+vi.mock("server-only", () => ({}));

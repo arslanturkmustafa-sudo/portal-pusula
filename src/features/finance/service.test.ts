@@ -188,7 +188,16 @@ describe("finance write service", () => {
       "2026-09-01",
       "2026-10-01",
       undefined,
+      undefined,
     );
+  });
+
+  it("passes the customer scope to both finance reads", async () => {
+    mocks.listReceivableRecords.mockResolvedValue({ collectedAmountInRange: "0.0000", receivables: [] });
+    const customerId = receivable.customerId;
+    await listFinanceReceivables({} as Pool, { customerId, projectId }, new Date("2026-09-15T09:00:00.000Z"));
+    expect(mocks.listReceivableRecords).toHaveBeenCalledWith(expect.anything(), "2026-09-01", "2026-10-01", projectId, customerId);
+    expect(mocks.listReceivableCollectionMovements).toHaveBeenCalledWith(expect.anything(), projectId, customerId);
   });
 
   it("groups only the redacted collection movement read model under its receivable", async () => {
@@ -236,6 +245,7 @@ describe("finance write service", () => {
     expect(mocks.listReceivableCollectionMovements).toHaveBeenCalledWith(
       expect.anything(),
       projectId,
+      undefined,
     );
   });
 

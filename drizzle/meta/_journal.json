@@ -197,6 +197,76 @@
       "when": 1789660459291,
       "tag": "0027_user_project_access",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "5",
+      "when": 1789992516089,
+      "tag": "0028_workspace_registry",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "5",
+      "when": 1790079957812,
+      "tag": "0029_partnership_payment_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "5",
+      "when": 1790146297399,
+      "tag": "0030_task_assignee_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "5",
+      "when": 1790150245794,
+      "tag": "0031_user_customer_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "5",
+      "when": 1791202700598,
+      "tag": "0032_customer_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "5",
+      "when": 1791454522004,
+      "tag": "0033_receivable_regeneration",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "5",
+      "when": 1792071507462,
+      "tag": "0034_multiple_daily_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "5",
+      "when": 1792077754108,
+      "tag": "0035_sales_pipeline",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "5",
+      "when": 1794636088680,
+      "tag": "0036_web_push_subscriptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "5",
+      "when": 1796127351231,
+      "tag": "0037_finance_statement_rows",
+      "breakpoints": true
     }
   ]
 }

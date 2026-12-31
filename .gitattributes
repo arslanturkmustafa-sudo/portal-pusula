@@ -5,3 +5,5 @@
 *.zip binary
 *.docx binary
 *.pdf binary
+# Keep the packaged stylesheet byte-identical on Linux and Windows.
+src/components/home/sales-workspace.module.css -text

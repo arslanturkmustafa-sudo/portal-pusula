@@ -29,6 +29,29 @@ async function capturePinoRecord(payload: Record<string, unknown>) {
 }
 
 describe("structured logging", () => {
+  it("censors Google signing credentials and tokens without losing safe operation metadata", async () => {
+    const sentinel = "google-credential-sentinel";
+    const { output, record } = await capturePinoRecord({
+      event: "google_calendar.redaction.checked",
+      GOOGLE_CALENDAR_SERVICE_ACCOUNT_JSON: sentinel,
+      private_key: sentinel,
+      auth: { assertion: sentinel, access_token: sentinel },
+      context: { google: { signing: { private_key: sentinel, refresh_token: sentinel } } },
+      operation: "sync",
+    });
+    expect(output).not.toContain(sentinel);
+    expect(record).toMatchObject({ event: "google_calendar.redaction.checked", operation: "sync" });
+  });
+  it("censors Web Push credentials and device capability URLs at nested levels", async () => {
+    const sentinel = "push-private-value-sentinel";
+    const { output, record } = await capturePinoRecord({
+      event: "push.redaction.checked", VAPID_PRIVATE_KEY: sentinel,
+      device: { endpoint: sentinel, p256dh: sentinel, auth: sentinel },
+      context: { signing: { privateKey: sentinel } },
+    });
+    expect(output).not.toContain(sentinel);
+    expect(record.event).toBe("push.redaction.checked");
+  });
   it("emits JSON while censoring sensitive and financial fields", async () => {
     const { output, record } = await capturePinoRecord({
       event: "redaction.checked",

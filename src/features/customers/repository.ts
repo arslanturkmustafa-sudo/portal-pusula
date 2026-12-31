@@ -7,6 +7,7 @@ import type {
   RowDataPacket,
 } from "mysql2/promise";
 
+import { customerContractYears, type CustomerContractYear } from "./contract-years";
 import type { ProjectStatus } from "@/features/projects/repository";
 import {
   mapArchiveMetadata,
@@ -33,6 +34,7 @@ export type CustomerBillingSummary = Readonly<{
 
 export type CustomerOverview = Readonly<{
   billing?: CustomerBillingSummary;
+  contractYears?: readonly CustomerContractYear[];
   nextVisitOn: string | null;
 }>;
 
@@ -219,10 +221,15 @@ function mapBillingSummary(
   };
 }
 
-function mapOverview(row: CustomerOverviewRow): CustomerOverview {
+function mapOverview(row: CustomerOverviewRow, includeContractYears: boolean): CustomerOverview {
   const billing = mapBillingSummary(row);
   return {
     ...(billing ? { billing } : {}),
+    ...(includeContractYears ? {
+      contractYears: customerContractYears.filter(
+        (year) => Number(row[`contract_${year}`]) === 1,
+      ),
+    } : {}),
     nextVisitOn:
       row.next_visit_on === null ? null : canonicalDate(row.next_visit_on),
   };
@@ -295,8 +302,11 @@ export async function listCustomerRecords(
   connection: PoolConnection,
   options: Readonly<{
     projectIds?: ProjectScope;
+    customerIds?: ProjectScope;
+    relationship?: "customer" | "prospect";
     businessDate?: string;
     includeBilling?: boolean;
+    includeContractYears?: boolean;
     includeContact?: boolean;
     includeVisits?: boolean;
   }> = {},
@@ -308,6 +318,15 @@ export async function listCustomerRecords(
   const contactColumns = options.includeContact
     ? CUSTOMER_CONTACT_COLUMNS
     : REDACTED_CUSTOMER_CONTACT_COLUMNS;
+  const contractYearColumns = options.includeContractYears
+    ? customerContractYears.map((year) => `,
+       EXISTS (
+         SELECT 1 FROM consulting_contract cc
+          WHERE cc.customer_id = c.id
+            AND cc.status = 'active' AND cc.archived_at_utc IS NULL
+            AND cc.starts_on <= ? AND cc.ends_on >= ?
+       ) AS contract_${year}`).join("")
+    : "";
   const billingColumns = options.includeBilling
     ? `billing.active_contract_count, billing.currency AS billing_currency,
        billing.monthly_fee_amount, billing.payment_days,
@@ -345,23 +364,36 @@ export async function listCustomerRecords(
        ) upcoming ON upcoming.customer_id = c.id`
     : "";
   const scope = projectScopeSql("cp.project_id", options.projectIds ?? null);
+  const firms = projectScopeSql("c.id", options.customerIds ?? null);
+  // Firms without a sales profile are existing customers, as in the sales workspace.
+  const relationshipFilter = options.relationship
+    ? `AND ${options.relationship === "customer" ? "NOT " : ""}EXISTS (
+         SELECT 1 FROM sales_firm_profile profile
+          WHERE profile.customer_id = c.id AND profile.relationship = 'prospect'
+       )`
+    : "";
   const query = `SELECT ${CUSTOMER_IDENTITY_COLUMNS}, ${contactColumns},
-            ${CUSTOMER_PROJECT_COLUMNS}, ${visitColumns}, ${billingColumns}
+            ${CUSTOMER_PROJECT_COLUMNS}, ${visitColumns}, ${billingColumns}${contractYearColumns}
        FROM customer c
        LEFT JOIN customer_project cp
          ON cp.customer_id = c.id AND cp.status = 'active'
        LEFT JOIN project p ON p.id = cp.project_id
        ${visitJoin}
        ${billingJoin}
-      WHERE ${scope.sql}
+      WHERE ${scope.sql} AND ${firms.sql}
+       ${relationshipFilter}
       ORDER BY c.status = 'active' DESC, c.display_name ASC, c.id ASC,
                p.display_name ASC, p.id ASC`;
   const parameters = [
+    ...(options.includeContractYears
+      ? customerContractYears.flatMap((year) => [`${year}-12-31`, `${year}-01-01`])
+      : []),
     ...(options.includeVisits ? [businessDate as string] : []),
     ...(options.includeBilling
       ? [businessDate as string, businessDate as string]
       : []),
     ...scope.values,
+    ...firms.values,
   ];
   const [rows] = parameters.length > 0
     ? await connection.execute<CustomerWithProjectRow[]>(query, parameters)
@@ -376,7 +408,8 @@ export async function listCustomerRecords(
     let entry = byId.get(row.id);
     if (!entry) {
       const projects: CustomerProjectSummary[] = [];
-      entry = { customer: mapCustomer(row, projects, mapOverview(row)), projects };
+      const overview = mapOverview(row, options.includeContractYears === true);
+      entry = { customer: mapCustomer(row, projects, overview), projects };
       byId.set(row.id, entry);
       result.push(entry);
     }
@@ -477,9 +510,15 @@ export async function customerProjectLinkIsInUse(
           WHERE task.customer_id = ?
             AND task_project.project_id = ?
             AND task.status NOT IN ('done', 'cancelled')
+       ) OR EXISTS(
+         SELECT 1 FROM sales_opportunity AS opportunity
+          WHERE opportunity.customer_id = ? AND opportunity.project_id = ?
+       ) OR EXISTS(
+         SELECT 1 FROM sales_interaction AS interaction
+          WHERE interaction.customer_id = ? AND interaction.project_id = ?
        )
      ) AS in_use`,
-    [customerId, projectId, customerId, projectId],
+    [customerId, projectId, customerId, projectId, customerId, projectId, customerId, projectId],
   );
   const value = Number(rows[0]?.in_use ?? 0);
   if (value !== 0 && value !== 1) {

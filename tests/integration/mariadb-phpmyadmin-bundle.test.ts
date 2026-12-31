@@ -21,6 +21,20 @@ const disposableMariaDbEnabled =
 const repositoryRoot = process.cwd();
 const journalTable = "__drizzle_migrations";
 const knownTablesInDropOrder = [
+  "finance_statement_row",
+  "web_push_subscription",
+  "sales_offer_event",
+  "sales_offer_revision",
+  "sales_offer",
+  "sales_interaction",
+  "sales_opportunity",
+  "sales_contact",
+  "sales_firm_profile",
+  "sales_taxonomy",
+  "sales_template",
+  "customer_billable_expense",
+  "customer_reconciliation",
+  "user_customer_access",
   "user_project_access",
   "bypusula_task_link",
   "bypusula_analysis",
@@ -28,6 +42,7 @@ const knownTablesInDropOrder = [
   "tax_obligation",
   "user_notification_setting",
   "work_task_visit",
+  "workspace_registry",
   "finance_ledger_entry",
   "finance_transaction",
   "finance_account",
@@ -293,8 +308,9 @@ async function assertRunnerLockAvailable(pool: Pool, databaseName: string) {
   const lockName = migrationLockName(databaseName);
   const connection = await pool.getConnection();
   try {
+    // Server lock release after a TCP disconnect is asynchronous; allow one bounded second.
     const [acquiredRows] = await connection.query<LockRow[]>(
-      "SELECT GET_LOCK(?, 0) AS acquired",
+      "SELECT GET_LOCK(?, 1) AS acquired",
       [lockName],
     );
     expect(Number(acquiredRows[0]?.acquired)).toBe(1);
@@ -487,8 +503,8 @@ describe.skipIf(!disposableMariaDbEnabled).sequential(
           },
           sessionRestored: true,
         });
-        expect(await tableNames(pool)).toHaveLength(37);
-        expect(await journalRows(pool)).toHaveLength(28);
+        expect(await tableNames(pool)).toHaveLength(52);
+        expect(await journalRows(pool)).toHaveLength(38);
       } catch (error) {
         reusable = false;
         throw error;
@@ -666,11 +682,11 @@ describe.skipIf(!disposableMariaDbEnabled).sequential(
         tablesAfter,
       }).toEqual({
         diagnostics: {
-          application_columns: 412,
-          checks: 192,
-          foreign_keys: 53,
-          indexes: 142,
-          matching_application_tables: 36,
+          application_columns: 556,
+          checks: 221,
+          foreign_keys: 70,
+          indexes: 183,
+          matching_application_tables: 51,
           matching_journal_tables: 1,
           sql_mode: expect.any(String),
         },
@@ -692,11 +708,14 @@ describe.skipIf(!disposableMariaDbEnabled).sequential(
           "credit_card_installment_payment",
           "cron_dispatch_gate",
           "customer",
+          "customer_billable_expense",
           "customer_project",
+          "customer_reconciliation",
           "expense",
           "expense_category",
           "finance_account",
           "finance_ledger_entry",
+          "finance_statement_row",
           "finance_transaction",
           "job_run",
           "login_attempt_throttle",
@@ -709,17 +728,29 @@ describe.skipIf(!disposableMariaDbEnabled).sequential(
           "receivable",
           "receivable_collection",
           "recurring_expense",
+          "sales_contact",
+          "sales_firm_profile",
+          "sales_interaction",
+          "sales_offer",
+          "sales_offer_event",
+          "sales_offer_revision",
+          "sales_opportunity",
+          "sales_taxonomy",
+          "sales_template",
           "scheduled_job",
           "tax_obligation",
           "user_account",
+          "user_customer_access",
           "user_notification_setting",
           "user_permission",
           "user_project_access",
+          "web_push_subscription",
           "work_task",
           "work_task_project",
           "work_task_visit",
+          "workspace_registry",
         ],
-        journalCount: 28,
+        journalCount: 38,
       });
 
       await expect(
@@ -733,7 +764,7 @@ describe.skipIf(!disposableMariaDbEnabled).sequential(
 
       const bundleSchema = await schemaDefinitionSnapshot(pool);
       await expect(runMigration()).resolves.toBeUndefined();
-      expect(await journalRows(pool)).toHaveLength(28);
+      expect(await journalRows(pool)).toHaveLength(38);
       expect(await schemaDefinitionSnapshot(pool)).toEqual(bundleSchema);
 
       await resetKnownTables(pool);

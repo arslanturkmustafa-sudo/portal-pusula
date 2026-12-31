@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -6,7 +7,6 @@ import {
   listCardInstallments,
 } from "@/features/finance";
 import {
-  spendingDatabasePool,
   spendingJson,
   uniqueQuery,
 } from "@/features/finance/spending-route-support";
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
   try {
     const filters = installmentListFilterSchema.parse(uniqueQuery(request, FILTERS));
-    const collection = await listCardInstallments(spendingDatabasePool(), filters);
+    const collection = await listCardInstallments(await getWorkspaceDatabasePool(principal), filters);
     if (hasPermission(principal, "finance.accounts.read")) {
       return spendingJson(collection);
     }

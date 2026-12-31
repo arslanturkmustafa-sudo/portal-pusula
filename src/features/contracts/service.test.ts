@@ -201,6 +201,34 @@ describe("contract write service", () => {
     expect(result.visits[0]?.locationLabel).toBe("Fabrika A");
   });
 
+  it("stores separate same-day visits in time order and preserves a finalized visit", async () => {
+    const completed = {
+      ...plannedVisit,
+      deliveredOn: plannedVisit.committedOn,
+      resolutionStatus: "completed" as const,
+    };
+    mocks.listMonthVisitRecords.mockResolvedValueOnce([completed]);
+    const result = await replaceMonthlyVisitPlan(
+      {} as Pool, customerId, contractId, "2026-09",
+      {
+        visits: [
+          { committedOn: "2026-09-03", internalStartTime: "15:00", internalDurationMinutes: 60, locationLabel: "Fabrika A" },
+          { committedOn: "2026-09-03", internalStartTime: null, internalDurationMinutes: null, locationLabel: "Fabrika B" },
+          { committedOn: "2026-09-03", internalStartTime: "11:00", internalDurationMinutes: 60, locationLabel: "Fabrika A" },
+        ],
+      }, context,
+    );
+    expect(result.visits).toEqual([
+      completed,
+      expect.objectContaining({ internalPlannedAtUtc: "2026-09-03 08:00:00.000000", locationLabel: "Fabrika A" }),
+      expect.objectContaining({ internalPlannedAtUtc: "2026-09-03 12:00:00.000000", locationLabel: "Fabrika A" }),
+      expect.objectContaining({ internalPlannedAtUtc: null, locationLabel: "Fabrika B" }),
+    ]);
+    expect(new Set(result.visits.map((visit) => visit.id)).size).toBe(4);
+    expect(mocks.insertVisitRecords.mock.calls[0]?.[1]).toHaveLength(3);
+    expect(result.summary).toMatchObject({ committedVisitCount: 4, completedVisitCount: 1, unresolvedVisitCount: 3 });
+  });
+
   it("edits a makeup visit while preserving finalized visits", async () => {
     const makeupVisit = {
       ...plannedVisit,

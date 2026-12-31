@@ -75,6 +75,27 @@ afterEach(() => {
 });
 
 describe("Resend email outbox adapter", () => {
+  it("retires queued expense emails and summaries outside their own morning", async () => {
+    const fetchEmail = vi.fn<FetchEmail>().mockResolvedValue(new Response(null, { status: 202 }));
+    const adapter = createResendEmailOutboxAdapter({
+      fetchEmail,
+      findRecipient: async () => ({ email: "owner@example.com", id: recipientAccountId }),
+      getEnvironment: () => enabledEnvironment,
+      now: () => new Date("2026-11-14T09:00:00Z"),
+    });
+    for (const key of ["expense-created:old-expense:owner", "daily-digest:2026-11-13:owner", "daily-digest:2026-11-14:owner"]) {
+      await adapter.deliver(delivery({ idempotencyKey: key }));
+    }
+    expect(fetchEmail).not.toHaveBeenCalled();
+    const morning = createResendEmailOutboxAdapter({
+      fetchEmail,
+      findRecipient: async () => ({ email: "owner@example.com", id: recipientAccountId }),
+      getEnvironment: () => enabledEnvironment,
+      now: () => new Date("2026-11-14T05:00:00Z"),
+    });
+    await morning.deliver(delivery({ idempotencyKey: "daily-digest:2026-11-14:owner" }));
+    expect(fetchEmail).toHaveBeenCalledOnce();
+  });
   it("rejects mismatched event metadata before resolving configuration", async () => {
     const getEnvironment = vi.fn(() => enabledEnvironment);
     const findRecipient = vi.fn(async () => ({

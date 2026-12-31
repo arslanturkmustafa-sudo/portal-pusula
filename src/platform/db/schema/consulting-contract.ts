@@ -258,10 +258,6 @@ export const monthlyVisitCommitment = mysqlTable(
     })
       .onDelete("restrict")
       .onUpdate("restrict"),
-    uniqueIndex("uq_monthly_visit_contract_day").on(
-      table.contractId,
-      table.committedOn,
-    ),
     index("idx_monthly_visit_contract_month").on(
       table.contractId,
       table.committedOn,

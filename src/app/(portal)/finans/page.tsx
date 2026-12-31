@@ -11,7 +11,10 @@ export const metadata: Metadata = {
   title: "Finans · Portal Pusula",
 };
 
-export default async function FinancePage() {
+export default async function FinancePage({ searchParams }: {
+  searchParams: Promise<{ customerId?: string | string[] }>;
+}) {
+  const { customerId } = await searchParams;
   const principal = await authenticateCurrentPrincipal();
   const can = (permission: PermissionCode) =>
     principal ? hasPermission(principal, permission) : false;
@@ -24,6 +27,8 @@ export default async function FinancePage() {
       />
       <FinanceSubnavigation />
       <FinancePageWorkspace
+        key={typeof customerId === "string" ? customerId : "all"}
+        initialCustomerId={typeof customerId === "string" ? customerId : undefined}
         capabilities={{
           canReadAudit: can("audit.read"),
           canReadAccounts: can("finance.accounts.read"),

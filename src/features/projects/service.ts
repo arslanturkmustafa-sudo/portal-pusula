@@ -1,3 +1,4 @@
+import type { CustomerScope } from "@/platform/auth/customer-access";
 import { type ProjectScope, requireProjectAccess } from "@/platform/auth/project-access";
 import "server-only";
 
@@ -78,8 +79,8 @@ function auditSummary(project: Project) {
   };
 }
 
-export async function listProjects(pool: Pool, projectIds: ProjectScope = null): Promise<readonly Project[]> {
-  return withUtcTransaction(pool, (connection) => listProjectRecords(connection, projectIds));
+export async function listProjects(pool: Pool, projectIds: ProjectScope = null, customerIds: CustomerScope = null): Promise<readonly Project[]> {
+  return withUtcTransaction(pool, (connection) => listProjectRecords(connection, projectIds, customerIds));
 }
 
 export async function createProject(

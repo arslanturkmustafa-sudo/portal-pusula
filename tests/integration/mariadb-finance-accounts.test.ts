@@ -9,6 +9,13 @@ vi.mock("server-only", () => ({}));
 import { FinanceLedgerIntegrityError } from "../../src/features/finance/account-repository";
 import { listFinanceAccountsOverview } from "../../src/features/finance/account-service";
 import { getCashFlowReport } from "../../src/features/finance/cash-flow-service";
+import {
+  listStatementRows,
+  saveStatementRows,
+  StatementCursorNotFoundError,
+  StatementTargetInactiveError,
+  StatementTargetNotFoundError,
+} from "../../src/features/finance/statement-import-repository";
 import { registerMySqlPoolDatabase } from "../../src/platform/database/mysql-session-contract";
 
 const enabled = process.env.PORTAL_PUSULA_DISPOSABLE_MARIADB === "1";
@@ -179,6 +186,7 @@ describe.skipIf(!enabled).sequential("finance account reconciliation on real Mar
   }, 15_000);
 
   beforeEach(async () => {
+    await pool.query("DELETE FROM finance_statement_row");
     await pool.query("DELETE FROM finance_ledger_entry");
     await pool.query(
       "UPDATE finance_transaction SET reversal_of_id = NULL, reversal_reason = NULL WHERE reversal_of_id IS NOT NULL",
@@ -189,6 +197,53 @@ describe.skipIf(!enabled).sequential("finance account reconciliation on real Mar
 
   afterAll(async () => {
     await pool?.end();
+  });
+
+  it("deduplicates overlapping and concurrent statement uploads within each bank account or card", async () => {
+    await insertAccount(pool, bankId, "20000000-0000-4000-8000-000000000001", "bank", "İşletme hesabı", "100.0000");
+    await insertAccount(pool, cashId, "20000000-0000-4000-8000-000000000002", "cash", "Kasa", "50.0000");
+    const cardId = "10000000-0000-4000-8000-000000000003";
+    await pool.execute(`INSERT INTO credit_card
+      (id, client_operation_key, display_name, statement_closing_day, payment_due_day)
+      VALUES (?, '20000000-0000-4000-8000-000000000003', 'Test kartı', 5, 15)`, [cardId]);
+    const bank = { targetType: "bank" as const, targetId: bankId };
+    const card = { targetType: "card" as const, targetId: cardId };
+    const context = { correlationId: "statement-import-disposable" };
+    const rent = { amount: "-10.15", currency: "TRY", occurredOn: "2026-09-01", description: "KİRA  ÖDEMESİ", reference: "R123", occurrence: 1 };
+    try {
+      const results = await Promise.all([
+        saveStatementRows(pool, { ...bank, rows: [rent, { ...rent, occurrence: 2 }] }, context),
+        saveStatementRows(pool, { ...bank, rows: [{ ...rent, amount: "-10.1500", description: "kira ödemesi" }] }, context),
+      ]);
+      expect(results.reduce((sum, result) => sum + result.importedCount, 0)).toBe(2);
+      expect(results.reduce((sum, result) => sum + result.duplicateCount, 0)).toBe(1);
+      expect(await saveStatementRows(pool, { ...bank, rows: [rent, { ...rent, amount: "-12.00" }] }, context))
+        .toEqual({ importedCount: 1, duplicateCount: 1 });
+      expect(await saveStatementRows(pool, { ...card, rows: [rent, { ...rent, amount: "2.50", currency: "USD" }] }, context))
+        .toEqual({ importedCount: 2, duplicateCount: 0 });
+      await expect(saveStatementRows(pool, { ...bank, targetId: cashId, rows: [rent] }, context)).rejects.toBeInstanceOf(StatementTargetNotFoundError);
+
+      const filler = Array.from({ length: 100 }, (_, index) => ({ ...rent, description: `Test hareketi ${index}`, occurredOn: "2026-09-08" }));
+      await saveStatementRows(pool, { ...bank, rows: filler }, context);
+      const page = await listStatementRows(pool, bank);
+      expect(page.rows).toHaveLength(100);
+      expect(new Set(page.rows.map((row) => row.occurredOn))).toEqual(new Set(["2026-09-08"]));
+      const nextPage = await listStatementRows(pool, { ...bank, before: page.nextCursor! });
+      expect(nextPage.nextCursor).toBeNull();
+      expect(nextPage.rows.map((row) => row.amount).sort()).toEqual(["-10.1500", "-10.1500", "-12.0000"]);
+      await expect(listStatementRows(pool, { ...card, before: page.nextCursor! })).rejects.toBeInstanceOf(StatementCursorNotFoundError);
+      expect((await listStatementRows(pool, card)).rows.map((row) => row.currency).sort()).toEqual(["TRY", "USD"]);
+
+      await pool.execute("UPDATE finance_account SET status = 'inactive' WHERE id = ?", [bankId]);
+      await expect(saveStatementRows(pool, { ...bank, rows: [rent] }, context)).rejects.toBeInstanceOf(StatementTargetInactiveError);
+      expect((await listStatementRows(pool, bank)).rows).toHaveLength(100);
+      const overview = await listFinanceAccountsOverview(pool);
+      expect(overview.accounts).toEqual(expect.arrayContaining([expect.objectContaining({ id: bankId, balanceAmount: "100.0000" })]));
+    } finally {
+      await pool.query("DELETE FROM finance_statement_row");
+      await pool.execute("DELETE FROM credit_card WHERE id = ?", [cardId]);
+      await pool.execute("DELETE FROM audit_event WHERE correlation_id = ?", [context.correlationId]);
+    }
   });
 
   it("accepts a correct two-leg transfer without double-counting liquidity", async () => {

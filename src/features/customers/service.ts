@@ -234,7 +234,10 @@ export async function listCustomers(
   pool: Pool,
   options: Readonly<{
     projectIds?: ProjectScope;
+    customerIds?: ProjectScope;
+    relationship?: "customer" | "prospect";
     includeBilling?: boolean;
+    includeContractYears?: boolean;
     includeContact?: boolean;
     includeVisits?: boolean;
   }> = {},
@@ -243,14 +246,16 @@ export async function listCustomers(
   return withUtcTransaction(pool, async (connection) => {
     const customers = await listCustomerRecords(connection, {
       ...options,
-      ...(options.projectIds != null ? { includeBilling: false, includeVisits: false } : {}),
+      ...(options.projectIds != null || options.customerIds != null
+        ? { includeBilling: false, includeContractYears: false, includeVisits: false }
+        : {}),
       businessDate: istanbulDate(now),
     });
-    if (options.projectIds == null) return customers;
-    const allowed = new Set(options.projectIds);
+    if (options.projectIds == null && options.customerIds == null) return customers;
+    const allowed = options.projectIds == null ? null : new Set(options.projectIds);
     return customers.flatMap((customer) => {
-      const projects = customer.projects.filter((project) => allowed.has(project.id));
-      return projects.length ? [{ ...customer, projects, contactNote: null, archiveReason: null, overview: { nextVisitOn: null } }] : [];
+      const projects = customer.projects.filter((project) => allowed === null || allowed.has(project.id));
+      return allowed === null || projects.length ? [{ ...customer, projects, contactNote: null, archiveReason: null, overview: { nextVisitOn: null } }] : [];
     });
   });
 }

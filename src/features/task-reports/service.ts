@@ -92,8 +92,10 @@ export async function getCustomerTaskReport(
   rawFilter: TaskReportFilter,
   now = new Date(),
   projectIds: ProjectScope = null,
+  customerIds: ProjectScope = null,
 ): Promise<CustomerTaskReport> {
   const filter = taskReportFilterSchema.parse(rawFilter);
+  if (customerIds !== null && !customerIds.includes(filter.customerId)) throw new TaskReportCustomerNotFoundError();
   return withUtcConsistentRead(pool, async (connection) => {
     if (projectIds !== null) {
       const scope = projectScopeSql("project_id", projectIds);

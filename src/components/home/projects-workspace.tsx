@@ -1,4 +1,6 @@
 "use client";
+import { useWorkspace } from "@/components/portal/workspace-context";
+import { PRIMARY_WORKSPACE_CODE } from "@/platform/workspaces/identity";
 
 import Link from "next/link";
 import {
@@ -210,6 +212,8 @@ const fullProjectCapabilities: NonNullable<ProjectsWorkspaceProps["capabilities"
 export function ProjectsWorkspace({
   capabilities = fullProjectCapabilities,
 }: ProjectsWorkspaceProps = {}) {
+  const workspace = useWorkspace();
+  const initialPortfolioAvailable = workspace.code === PRIMARY_WORKSPACE_CODE;
   const [projects, setProjects] = useState<readonly ProjectDto[]>([]);
   const [customers, setCustomers] = useState<readonly CustomerDto[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
@@ -581,8 +585,9 @@ export function ProjectsWorkspace({
         </div>
       ) : null}
 
+      {loadState === "ready" && !initialPortfolioAvailable && projects.length === 0 && capabilities.canCreateProjects !== false && editorMode === null ? <p>Henüz proje yok. Yeni proje oluşturarak başlayın.</p> : null}
       {loadState === "ready" && projects.length === 0 && capabilities.canCreateProjects === false ? <p>Erişebileceğiniz proje bulunmuyor.</p> : null}
-      {loadState === "ready" && capabilities.canCreateProjects !== false && projects.length === 0 && editorMode === null ? (
+      {loadState === "ready" && initialPortfolioAvailable && capabilities.canCreateProjects !== false && projects.length === 0 && editorMode === null ? (
         <section className="portfolio-empty" aria-labelledby="portfolio-empty-title">
           <span aria-hidden="true">00 / 04</span>
           <div>
@@ -614,7 +619,7 @@ export function ProjectsWorkspace({
       ) : null}
 
       {loadState === "ready" &&
-      capabilities.canCreateProjects !== false && projects.length > 0 &&
+      initialPortfolioAvailable && capabilities.canCreateProjects !== false && projects.length > 0 &&
       missingInitialProjects.length > 0 &&
       editorMode === null ? (
         <div

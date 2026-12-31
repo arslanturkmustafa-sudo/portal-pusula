@@ -1,3 +1,4 @@
+import type { CustomerScope } from "@/platform/auth/customer-access";
 import { type ProjectScope, projectScopeSql } from "@/platform/auth/project-access";
 import "server-only";
 
@@ -136,18 +137,24 @@ const PROJECT_COLUMNS = `
 export async function listProjectRecords(
   connection: PoolConnection,
   projectIds: ProjectScope = null,
+  customerIds: CustomerScope = null,
 ): Promise<readonly Project[]> {
   const scope = projectScopeSql("id", projectIds);
+  const firms = projectScopeSql("cp.customer_id", customerIds);
+  const firmFilter = customerIds === null ? "1 = 1" : `EXISTS (SELECT 1 FROM customer_project cp WHERE cp.project_id = project.id AND cp.status = 'active' AND ${firms.sql})`;
   const [rows] = await connection.execute<ProjectRow[]>(
     `SELECT ${PROJECT_COLUMNS}
        FROM project
-      WHERE ${scope.sql}
+      WHERE ${scope.sql} AND ${firmFilter}
       ORDER BY archived_at_utc IS NULL DESC,
                FIELD(status, 'active', 'planned', 'on_hold', 'completed', 'cancelled'),
                display_name ASC, id ASC`,
-    scope.values,
+    [...scope.values, ...firms.values],
   );
-  return rows.map(mapProject);
+  return rows.map((row) => {
+    const project = mapProject(row);
+    return customerIds === null ? project : { ...project, internalNote: null, objective: null, budgetAmount: null, archiveReason: null };
+  });
 }
 
 export async function projectHasLifecycleDependencies(

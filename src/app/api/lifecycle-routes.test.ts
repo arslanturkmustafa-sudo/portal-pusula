@@ -160,6 +160,7 @@ describe("lifecycle command routes", () => {
       {
         actorId: accountId,
         correlationId,
+        ...(service === mocks.changeTaskLifecycle ? { customerIds: null } : {}),
         ...([mocks.changeProjectLifecycle, mocks.changeTaskLifecycle].includes(service)
           ? { projectIds: null } : {}),
       },

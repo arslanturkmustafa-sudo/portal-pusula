@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createCollectionInputSchema,
+  financeReceivableListFilterSchema,
   generateReceivableInputSchema,
   openingBalanceInputSchema,
   receivableLifecycleInputSchema,
@@ -13,6 +14,11 @@ const operationKey = "40000000-0000-4000-8000-000000000001";
 const projectId = "70000000-0000-4000-8000-000000000001";
 
 describe("finance input validation", () => {
+  it("accepts canonical customer filters and rejects invalid identifiers", () => {
+    expect(financeReceivableListFilterSchema.parse({ customerId: id, projectId })).toEqual({ customerId: id, projectId });
+    expect(financeReceivableListFilterSchema.safeParse({ customerId: "Argede" }).success).toBe(false);
+    expect(financeReceivableListFilterSchema.safeParse({ customerId: "ABCDEF00-0000-4000-8000-000000000001" }).success).toBe(false);
+  });
   it("normalizes every accepted API money value to four decimals", () => {
     expect(
       openingBalanceInputSchema.parse({

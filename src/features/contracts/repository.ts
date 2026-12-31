@@ -98,7 +98,8 @@ function canonicalDateTime(value: string | Date): string {
   if (value instanceof Date) {
     return value.toISOString().replace("T", " ").replace("Z", "000");
   }
-  return value;
+  const [dateTime, fraction = ""] = value.split(".");
+  return `${dateTime}.${fraction.padEnd(6, "0")}`;
 }
 
 function mapContract(row: ContractRow): ConsultingContract {
@@ -389,7 +390,8 @@ export async function listMonthVisitRecords(
       WHERE contract_id = ?
         AND committed_on >= ?
         AND committed_on < ?
-      ORDER BY committed_on ASC, id ASC${lock ? "\n      FOR UPDATE" : ""}`,
+      ORDER BY committed_on ASC, internal_planned_at_utc IS NULL ASC,
+               internal_planned_at_utc ASC, id ASC${lock ? "\n      FOR UPDATE" : ""}`,
     [contractId, monthStart, nextMonthStart],
   );
   return rows.map(mapVisit);

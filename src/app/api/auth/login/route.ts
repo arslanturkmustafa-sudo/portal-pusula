@@ -23,6 +23,11 @@ import {
 } from "@/platform/http/write-request";
 import { requestLogger } from "@/platform/logging/logger";
 import { safePortalReturnPath } from "@/platform/navigation/portal-return-path";
+import { resolveWorkspace, workspacesEnabled } from "@/platform/workspaces/registry";
+import { PRIMARY_WORKSPACE_CODE, WORKSPACE_CODE_PATTERN } from "@/platform/workspaces/identity";
+import { reconcilePushDeviceForLogin } from "@/platform/push/subscription-service";
+import { pushDeviceCookieName, pushDeviceCookieOptions } from "@/platform/push/device-cookie";
+import type { PushDeviceOwner } from "@/platform/push/subscription-repository";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -85,11 +90,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const formData = new URLSearchParams(body);
     if (
       [...formData.keys()].some(
-        (key) => key !== "email" && key !== "next" && key !== "password",
+        (key) => !["email", "next", "password", "remember", "workspace"].includes(key),
       ) ||
       formData.getAll("email").length !== 1 ||
       formData.getAll("password").length !== 1 ||
-      formData.getAll("next").length > 1
+      formData.getAll("next").length > 1 ||
+      formData.getAll("remember").length > 1 ||
+      formData.getAll("workspace").length > 1
     ) {
       return failedLogin(request, "request_body_rejected");
     }
@@ -106,6 +113,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return failedLogin(request, "credentials_rejected", returnPath);
     }
 
+    const workspaceCode = formData.get("workspace")?.trim() || PRIMARY_WORKSPACE_CODE;
+    if (!WORKSPACE_CODE_PATTERN.test(workspaceCode) || (workspaceCode !== PRIMARY_WORKSPACE_CODE && !workspacesEnabled())) {
+      return failedLogin(request, "credentials_rejected", returnPath);
+    }
     let environment;
     let storageMode;
     try {
@@ -116,19 +127,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
 
     let sessionToken: string;
+    let rememberSession = false;
+    let pushOwner: PushDeviceOwner | null = null;
     try {
       if (storageMode === "environment") {
+        if (workspaceCode !== PRIMARY_WORKSPACE_CODE) return failedLogin(request, "credentials_rejected", returnPath);
         if (!(await verifyAdminCredentials(email, password, environment))) {
           return failedLogin(request, "credentials_rejected", returnPath);
         }
         sessionToken = createSessionToken(environment.SESSION_SECRET);
       } else {
-        const pool = getPlatformDatabasePool(getDatabaseProbeEnvironment());
+        const workspace = workspaceCode === PRIMARY_WORKSPACE_CODE ? undefined : await resolveWorkspace(workspaceCode);
+        const pool = getPlatformDatabasePool(workspace?.database ?? getDatabaseProbeEnvironment());
+        const loginEnvironment = { ...environment, ...workspace?.bootstrap };
         const attempt = await runLoginAttemptWithThrottle(pool, {
           email,
           sessionSecret: environment.SESSION_SECRET,
           verify: () =>
-            authenticateAccountLogin(pool, email, password, environment, {
+            authenticateAccountLogin(pool, email, password, loginEnvironment, {
               correlationId: correlationIdFromHeaders(request.headers),
             }),
         });
@@ -139,10 +155,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           return failedLogin(request, "credentials_rejected", returnPath);
         }
         const account = attempt.value;
+        rememberSession = account.role === "owner" && formData.get("remember") === "1";
+        pushOwner = { workspaceCode, userAccountId: account.id, credentialVersion: account.credentialVersion };
         sessionToken = createAccountSessionToken(
           environment.SESSION_SECRET,
           account.id,
           account.credentialVersion,
+          Date.now(),
+          workspaceCode === PRIMARY_WORKSPACE_CODE ? undefined : workspaceCode,
+          rememberSession,
         );
       }
     } catch (error) {
@@ -155,12 +176,26 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       );
     }
     const production = process.env.NODE_ENV === "production";
+    // Preserve a normal renewed login; fence the device before a different
+    // account/workspace takes control of this browser.
+    let preservePushDevice: boolean;
+    try {
+      preservePushDevice = await reconcilePushDeviceForLogin(request.cookies.get(pushDeviceCookieName(production))?.value, pushOwner);
+    } catch {
+      return failedLogin(request, "auth_database_unavailable", returnPath);
+    }
     const response = sameOriginRedirect(returnPath);
     response.cookies.set({
       name: sessionCookieName(production),
       value: sessionToken,
-      ...sessionCookieOptions(production),
+      ...sessionCookieOptions(production, rememberSession),
     });
+    if (!preservePushDevice) {
+      response.cookies.set({
+        name: pushDeviceCookieName(production), value: "", ...pushDeviceCookieOptions(production),
+        expires: new Date(0), maxAge: 0,
+      });
+    }
     response.headers.set(
       "Cache-Control",
       "private, no-store, max-age=0, must-revalidate",

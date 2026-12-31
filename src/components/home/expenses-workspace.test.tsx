@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const navigationMocks = vi.hoisted(() => {
   const replace = vi.fn();
@@ -88,7 +88,13 @@ const expense = {
   voidReason: null,
 };
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-16T09:00:00.000Z"));
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   navigationMocks.replace.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();

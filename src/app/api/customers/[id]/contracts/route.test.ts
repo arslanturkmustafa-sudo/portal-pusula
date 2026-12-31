@@ -124,3 +124,5 @@ describe("customer contract permission boundary", () => {
     expect(mocks.createCustomerContract).not.toHaveBeenCalled();
   });
 });
+
+vi.mock("server-only", () => ({}));

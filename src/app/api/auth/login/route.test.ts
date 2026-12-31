@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   requestLogger: vi.fn(),
   runLoginAttemptWithThrottle: vi.fn(),
   verifyAdminCredentials: vi.fn(),
+  reconcilePushDeviceForLogin: vi.fn(),
   warn: vi.fn(),
 }));
 
@@ -40,9 +41,16 @@ vi.mock("@/platform/auth/login-throttle", () => ({
 vi.mock("@/platform/logging/logger", () => ({
   requestLogger: mocks.requestLogger,
 }));
+vi.mock("@/platform/push/subscription-service", () => ({ reconcilePushDeviceForLogin: mocks.reconcilePushDeviceForLogin }));
 
 import { POST } from "@/app/api/auth/login/route";
 import { PasswordVerificationRuntimeError } from "@/platform/auth/password";
+import {
+  REMEMBERED_SESSION_TTL_SECONDS,
+  SESSION_TTL_SECONDS,
+  sessionCookieName,
+  verifySessionToken,
+} from "@/platform/auth/session";
 
 const correlationId = "11111111-1111-4111-8111-111111111111";
 const environment = {
@@ -52,12 +60,14 @@ const environment = {
   SESSION_SECRET: "AbcdEFgh12345678",
 };
 
-function loginRequest(): NextRequest {
+function loginRequest(remember?: string): NextRequest {
+  const body = new URLSearchParams({
+    email: "yonetici@example.com",
+    password: "password-input-sentinel",
+  });
+  if (remember !== undefined) body.set("remember", remember);
   return new NextRequest("https://portal.example.test/api/auth/login", {
-    body: new URLSearchParams({
-      email: "yonetici@example.com",
-      password: "password-input-sentinel",
-    }),
+    body,
     headers: {
       origin: "https://portal.example.test",
       "x-correlation-id": correlationId,
@@ -95,6 +105,7 @@ async function expectFailedLogin(
 describe("administrator login diagnostics", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.reconcilePushDeviceForLogin.mockReset().mockResolvedValue(false);
     mocks.authenticateAccountLogin.mockResolvedValue(null);
     mocks.getAuthEnvironment.mockReturnValue(environment);
     mocks.getAuthStorageMode.mockReturnValue("database");
@@ -166,6 +177,57 @@ describe("administrator login diagnostics", () => {
     );
   });
 
+  it("revokes the former device binding before replacing an account session", async () => {
+    mocks.getAuthStorageMode.mockReturnValue("environment");
+    mocks.verifyAdminCredentials.mockResolvedValue(true);
+    const request = loginRequest();
+    request.cookies.set("portal-push-device", "123e4567-e89b-42d3-a456-426614174000");
+    const response = await POST(request);
+    expect(response.status).toBe(303);
+    expect(mocks.reconcilePushDeviceForLogin).toHaveBeenCalledWith("123e4567-e89b-42d3-a456-426614174000", null);
+    expect(response.cookies.get("portal-push-device")?.value).toBe("");
+    mocks.reconcilePushDeviceForLogin.mockRejectedValueOnce(new Error("revocation-failed-sentinel"));
+    const nextRequest = loginRequest();
+    nextRequest.cookies.set("portal-push-device", "123e4567-e89b-42d3-a456-426614174000");
+    const failed = await POST(nextRequest);
+    expect(failed.headers.get("location")).toBe("/giris?hata=1");
+    expect(failed.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("preserves phone reminders when the same database owner signs in again", async () => {
+    const account = { id: "123e4567-e89b-42d3-a456-426614174000", credentialVersion: 2 };
+    mocks.authenticateAccountLogin.mockResolvedValueOnce(account);
+    mocks.reconcilePushDeviceForLogin.mockResolvedValueOnce(true);
+    const request = loginRequest();
+    request.cookies.set("portal-push-device", "123e4567-e89b-42d3-a456-426614174001");
+    const response = await POST(request);
+    expect(response.headers.get("location")).toBe("/");
+    expect(mocks.reconcilePushDeviceForLogin).toHaveBeenCalledWith("123e4567-e89b-42d3-a456-426614174001", {
+      workspaceCode: "default", userAccountId: account.id, credentialVersion: 2,
+    });
+    expect(response.cookies.get("portal-push-device")).toBeUndefined();
+  });
+
+  it.each([
+    { role: "owner", remember: "1", maxAge: REMEMBERED_SESSION_TTL_SECONDS },
+    { role: "owner", remember: undefined, maxAge: SESSION_TTL_SECONDS },
+    { role: "member", remember: "1", maxAge: SESSION_TTL_SECONDS },
+  ])("sets the session lifetime for $role with remember=$remember", async ({ role, remember, maxAge }) => {
+    mocks.authenticateAccountLogin.mockResolvedValueOnce({
+      id: correlationId,
+      credentialVersion: 2,
+      role,
+    });
+    const response = await POST(loginRequest(remember));
+    const session = response.cookies.get(sessionCookieName());
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/");
+    expect(session?.maxAge).toBe(maxAge);
+    expect(verifySessionToken(session?.value ?? "", environment.SESSION_SECRET, Date.now() + 86_400_000))
+      .toBe(maxAge === REMEMBERED_SESSION_TTL_SECONDS);
+  });
+
   it("fails closed when the durable throttle store is unavailable", async () => {
     mocks.runLoginAttemptWithThrottle.mockRejectedValueOnce(
       new Error("throttle-store-sentinel"),
@@ -233,3 +295,5 @@ describe("administrator login diagnostics", () => {
     );
   });
 });
+
+vi.mock("server-only", () => ({}));

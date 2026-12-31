@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 
+import type { DailyPlanCustomerOption } from "@/features/daily-plan/repository";
 import { redirectToPortalLogin as redirectToLogin } from "@/platform/navigation/portal-return-path";
 
 import {
@@ -35,11 +36,7 @@ type DailyPlanItem = Readonly<{
 }>;
 
 type DailyPlanPayload = Readonly<{
-  customers?: readonly Readonly<{
-    code: string;
-    id: string;
-    name: string;
-  }>[];
+  customers?: readonly DailyPlanCustomerOption[];
   date: string;
   items: readonly DailyPlanItem[];
   range: Readonly<{
@@ -54,8 +51,11 @@ type LoadState = "error" | "loading" | "ready";
 type PlanView = "day" | "week" | "month";
 
 type DailyPlanWorkspaceProps = Readonly<{
+  canExportPersonalCalendar?: boolean;
   canWriteTasks?: boolean;
   canWriteVisits?: boolean;
+  initialDate?: string;
+  initialView?: PlanView;
 }>;
 
 const MIN_PLAN_DATE = "1000-01-01";
@@ -88,6 +88,11 @@ const timeFormatter = new Intl.DateTimeFormat("tr-TR", {
   minute: "2-digit",
   timeZone: "Europe/Istanbul",
 });
+
+function customerSearchKey(value: string): string {
+  return value.trim().toLocaleLowerCase("tr-TR").normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "").replaceAll("ı", "i");
+}
 
 function istanbulDate(now = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -382,11 +387,14 @@ function PlanDaySection({
 }
 
 export function DailyPlanWorkspace({
+  canExportPersonalCalendar = false,
   canWriteTasks = false,
   canWriteVisits = false,
+  initialDate,
+  initialView,
 }: DailyPlanWorkspaceProps) {
-  const [selectedDate, setSelectedDate] = useState(() => istanbulDate());
-  const [selectedView, setSelectedView] = useState<PlanView>("day");
+  const [selectedDate, setSelectedDate] = useState(() => initialDate ?? istanbulDate());
+  const [selectedView, setSelectedView] = useState<PlanView>(initialView ?? "day");
   const [items, setItems] = useState<readonly DailyPlanItem[]>([]);
   const [tasks, setTasks] = useState<readonly DailyPlanMonthTask[]>([]);
   const [loadedRange, setLoadedRange] = useState<DailyPlanPayload["range"] | null>(
@@ -395,11 +403,11 @@ export function DailyPlanWorkspace({
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [requestRevision, setRequestRevision] = useState(0);
   const [completionNotice, setCompletionNotice] = useState<string | null>(null);
-  const [customerFilter, setCustomerFilter] = useState("");
+  const [customerSelection, setCustomerSelection] = useState<DailyPlanCustomerOption | null>(null);
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [showAllCustomers, setShowAllCustomers] = useState(false);
   const [locationFilter, setLocationFilter] = useState("");
-  const [customerOptions, setCustomerOptions] = useState<
-    readonly Readonly<{ code: string | null; id: string; name: string }>[]
-  >([]);
+  const [customerOptions, setCustomerOptions] = useState<readonly DailyPlanCustomerOption[]>([]);
   const completionFocusVisitIdRef = useRef<string | null>(null);
   const today = useMemo(() => istanbulDate(), []);
 
@@ -443,7 +451,8 @@ export function DailyPlanWorkspace({
                 (customer) =>
                   typeof customer.id !== "string" ||
                   typeof customer.name !== "string" ||
-                  typeof customer.code !== "string",
+                  typeof customer.code !== "string" ||
+                  typeof customer.hasActiveContract !== "boolean",
               ))) ||
           (payload.tasks ?? []).some(
             (task) =>
@@ -460,17 +469,19 @@ export function DailyPlanWorkspace({
             (payload.customers ?? current).map((item) => [item.id, item]),
           );
           for (const item of payload.items) {
+            if (options.has(item.customerId)) continue;
             options.set(item.customerId, {
               code: item.customerCode,
+              hasActiveContract: false,
               id: item.customerId,
               name: item.customerName,
             });
           }
           for (const task of payload.tasks ?? []) {
-            if (task.customerId !== null && task.customerName !== null) {
-              const existing = options.get(task.customerId);
+            if (task.customerId !== null && task.customerName !== null && !options.has(task.customerId)) {
               options.set(task.customerId, {
-                code: existing?.code ?? null,
+                code: "",
+                hasActiveContract: false,
                 id: task.customerId,
                 name: task.customerName,
               });
@@ -504,6 +515,20 @@ export function DailyPlanWorkspace({
     completionFocusVisitIdRef.current = null;
     target.focus({ preventScroll: true });
   }, [items, loadState]);
+
+  const selectedCustomer =
+    customerOptions.find((customer) => customer.id === customerSelection?.id) ?? customerSelection;
+  const customerFilter = selectedCustomer?.id ?? "";
+  const searchKey = customerSearchKey(customerSearch);
+  const matchingCustomers = customerOptions.filter((customer) =>
+    (showAllCustomers || customer.hasActiveContract) &&
+    (searchKey === "" || customerSearchKey(customer.name).includes(searchKey) ||
+      customerSearchKey(customer.code).includes(searchKey)),
+  );
+  const visibleCustomers = selectedCustomer !== null &&
+    !matchingCustomers.some((customer) => customer.id === selectedCustomer.id)
+    ? [selectedCustomer, ...matchingCustomers]
+    : matchingCustomers;
 
   const customerFilteredItems = useMemo(
     () =>
@@ -582,8 +607,6 @@ export function DailyPlanWorkspace({
         : "Aylık plan";
   const navigationUnit =
     selectedView === "day" ? "gün" : selectedView === "week" ? "hafta" : "ay";
-  const selectedCustomer =
-    customerOptions.find((customer) => customer.id === customerFilter) ?? null;
   const exportQuery =
     customerFilter === ""
       ? null
@@ -595,6 +618,9 @@ export function DailyPlanWorkspace({
   if (exportQuery !== null && locationFilter !== "") {
     exportQuery.set("location", locationFilter);
   }
+  const personalCalendarQuery = new URLSearchParams({ date: selectedDate, view: selectedView });
+  if (customerFilter !== "") personalCalendarQuery.set("customerId", customerFilter);
+  if (locationFilter !== "") personalCalendarQuery.set("location", locationFilter);
 
   function openDate(date: string) {
     if (date === selectedDate) return;
@@ -736,17 +762,27 @@ export function DailyPlanWorkspace({
       >
         <div className="daily-plan-filters">
           <label>
-            <span>Müşteri</span>
+            <span>Firma adı veya kodu</span>
+            <input
+              type="search"
+              value={customerSearch}
+              onChange={(event) => setCustomerSearch(event.target.value)}
+            />
+          </label>
+          <label>
+            <span>{showAllCustomers ? "Firma" : "Anlaşmalı firma"}</span>
             <select
               aria-label="Takvimi müşteriye göre filtrele"
               value={customerFilter}
               onChange={(event) => {
-                setCustomerFilter(event.target.value);
+                const id = event.target.value;
+                setCustomerSelection(visibleCustomers.find((customer) => customer.id === id) ?? null);
+                setCustomerSearch("");
                 setLocationFilter("");
               }}
             >
-              <option value="">Tüm müşteriler</option>
-              {customerOptions.map((customer) => (
+              <option value="">Tüm firmalar</option>
+              {visibleCustomers.map((customer) => (
                 <option key={customer.id} value={customer.id}>
                   {customer.name}
                   {customer.code ? ` · ${customer.code}` : ""}
@@ -770,6 +806,28 @@ export function DailyPlanWorkspace({
               ))}
             </select>
           </label>
+          <label className="daily-plan-customer-scope">
+            <input
+              checked={showAllCustomers}
+              type="checkbox"
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setShowAllCustomers(checked);
+                if (!checked && selectedCustomer?.hasActiveContract === false) {
+                  setCustomerSelection(null);
+                  setLocationFilter("");
+                }
+              }}
+            />
+            <span>Tüm firmaları göster</span>
+          </label>
+          {loadState === "ready" && matchingCustomers.length === 0 ? (
+            <span className="daily-plan-customer-feedback" role="status">
+              {searchKey ? "Aramaya uyan firma bulunamadı." : showAllCustomers
+                ? "Firma bulunamadı."
+                : "Geçerli sözleşmesi olan firma bulunamadı."}
+            </span>
+          ) : null}
         </div>
         <div className="daily-plan-export-actions">
           {exportQuery === null ? (
@@ -797,6 +855,19 @@ export function DailyPlanWorkspace({
           )}
         </div>
       </div>
+
+      {canExportPersonalCalendar ? (
+        <div className="daily-plan-filter-bar daily-plan-export-actions">
+          <a download href={`/api/daily-plan/personal-calendar?${personalCalendarQuery.toString()}`}>
+            Telefon takvimi için indir
+          </a>
+          <span>
+            Google Takvim’de dosyayı bilgisayardan içe aktarın. Saatli ziyaretlerin
+            1 saat / 15 dakika hatırlatmalarını telefonunuzda kontrol edin.
+            Dosya otomatik eşitlenmez; program değişirse telefon takvimindeki kaydı güncelleyin.
+          </span>
+        </div>
+      ) : null}
 
       {loadState === "loading" ? (
         <p className="daily-plan-feedback" role="status">

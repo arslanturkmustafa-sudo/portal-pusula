@@ -1,3 +1,5 @@
+import { customerScope } from "@/platform/auth/customer-access";
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { projectScope } from "@/platform/auth/project-access";
 import type { Metadata } from "next";
 
@@ -8,8 +10,6 @@ import { istanbulDate } from "@/features/finance/period";
 import { getTodayOverview, type TodayOverview } from "@/features/today";
 import { hasPermission, type PermissionCode } from "@/platform/auth/permissions";
 import { authenticateCurrentPrincipal } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -38,10 +38,10 @@ export default async function MyDayPage() {
   if (principal && MY_DAY_PERMISSIONS.some((permission) => can(permission))) {
     try {
       overview = await getTodayOverview(
-        getPlatformDatabasePool(getDatabaseProbeEnvironment()),
+        await getWorkspaceDatabasePool(principal),
         businessDate,
         {
-          projectIds: projectScope(principal),
+          customerIds: customerScope(principal), projectIds: projectScope(principal),
           canReadFinance,
           canReadTasks,
           canReadVisits,

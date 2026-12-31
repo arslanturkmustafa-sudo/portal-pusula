@@ -198,6 +198,21 @@ function parseUtcDateTime6(value: unknown): number {
   return instant;
 }
 
+/** Used only inside an authorized password reset transaction. Global and
+ * network protections remain in place, as do other accounts' limits. */
+export async function clearResetAccountLoginFailures(
+  connection: PoolConnection,
+  email: string,
+  sessionSecret: string,
+): Promise<void> {
+  const { account } = deriveBuckets({ email, sessionSecret });
+  await connection.execute({
+    sql: "DELETE FROM login_attempt_throttle WHERE bucket_key = ? AND bucket_type = 'account'",
+    values: [account.key],
+    timeout: QUERY_TIMEOUT_MS,
+  });
+}
+
 async function readDatabaseNow(
   connection: PoolConnection,
 ): Promise<{ nowMs: number; nowUtc: string }> {

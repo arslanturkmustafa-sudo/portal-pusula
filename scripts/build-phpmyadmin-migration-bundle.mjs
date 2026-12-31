@@ -53,6 +53,19 @@ const PARTIAL_CARD_PAYMENTS_MIGRATION_TAG =
   "0024_partial_card_payments";
 const BYPUSULA_TRANSFER_MIGRATION_TAG = "0025_bypusula_transfer";
 const BYPUSULA_AUTO_SYNC_MIGRATION_TAG = "0026_bypusula_auto_sync";
+const TASK_ASSIGNEE_NAME_MIGRATION_TAG = "0030_task_assignee_name";
+const TASK_ASSIGNEE_NAME_STATEMENT_HASHES = new Set(["530588879ff06b17fb0ecd40ae8765d18169f7d4c16639ce217858048aad15a9", "eb99ba70c74c3f1c4cf57091f3250366d5bc821c79e9c1f9d4cf80601c75d489"]);
+const PARTNERSHIP_PAYMENT_ACCOUNTS_MIGRATION_TAG = "0029_partnership_payment_accounts";
+const PARTNERSHIP_PAYMENT_ACCOUNTS_STATEMENT_HASHES = new Set([
+  "541b0c50e8cebdc735436c02121b47f17ea39eff6731448de558063f715a78d5",
+  "4c7d57f1e9cab733888e23fb5917083512bdb6582553e70ef960c151957df556",
+  "c6dfc68ee230157d184206cc26bdc48f4a2bec4388df0b6ff430559c9757b413",
+  "d297537a4c81b491cfc852cc1013e05d684850fedac15cee216ff0ea4d8690d8",
+  "323ebeeafdb4a093c8c4138b48c6af8e61cdf39d308eb42cd8a627efd0914eb2",
+  "274564bdd786a36e3e78e7a7964e387f935a2fe16303f9ee90aaed44bfe6ec8a",
+  "6cd5daa7ae654805edafba0d39358decabb54cbc50d64dfa041ba36d40cda25c",
+  "49c6533f074559703f4daa9d92672b3ea13f362630dc2efba346f499e3484ada"
+]);
 
 // The integration migrations accept only the reviewed additive DDL. In
 // particular, the customer/project pair must keep its composite RESTRICT FK.
@@ -153,6 +166,8 @@ const EXPENSE_CATEGORY_SEED_SQL = `INSERT INTO \`expense_category\` (\`id\`, \`c
 ).join(", ")}`;
 
 const managedForwardColumns = new Map([
+  [`${TASK_ASSIGNEE_NAME_MIGRATION_TAG}:work_task:assignee_name`, { tableName: "work_task", columnName: "assignee_name", definition: "varchar(191)" }],
+  ...["partnership_commission", "partnership_contribution_receipt"].map((tableName) => [`${PARTNERSHIP_PAYMENT_ACCOUNTS_MIGRATION_TAG}:${tableName}:finance_transaction_id`, { tableName, columnName: "finance_transaction_id", definition: "char(36) CHARACTER SET ascii COLLATE ascii_bin" }]),
   ...[
     ["bypusula_analysis", "sync_requested_at_utc", "datetime(6)"],
     ["bypusula_analysis", "sync_last_received_at_utc", "datetime(6)"],
@@ -269,6 +284,8 @@ const managedDroppedIndexes = new Map([
 ]);
 
 const managedUniqueConstraints = new Set([
+  `${PARTNERSHIP_PAYMENT_ACCOUNTS_MIGRATION_TAG}:partnership_commission:uq_partnership_commission_finance_transaction:finance_transaction_id`,
+  `${PARTNERSHIP_PAYMENT_ACCOUNTS_MIGRATION_TAG}:partnership_contribution_receipt:uq_partnership_receipt_finance_transaction:finance_transaction_id`,
   `${FINANCIAL_REVERSALS_MIGRATION_TAG}:partnership_contribution_receipt:uq_partnership_contribution_receipt_reversal:reversal_of_id`,
   `${FINANCIAL_REVERSALS_MIGRATION_TAG}:receivable_collection:uq_receivable_collection_reversal:reversal_of_id`,
   `${EXPENSE_ACCOUNT_LEDGER_MIGRATION_TAG}:expense:uq_expense_finance_transaction:finance_transaction_id`,
@@ -298,6 +315,7 @@ function sha256(value) {
 
 function assertExactManagedMigrationStatement(statement, migrationTag) {
   let acceptedHashes = null;
+  if (migrationTag === TASK_ASSIGNEE_NAME_MIGRATION_TAG) acceptedHashes = TASK_ASSIGNEE_NAME_STATEMENT_HASHES;
   if (migrationTag === EXPENSE_ACCOUNT_LEDGER_MIGRATION_TAG) {
     acceptedHashes = EXPENSE_ACCOUNT_LEDGER_STATEMENT_HASHES;
   } else if (migrationTag === RECURRING_TASKS_EXPENSES_MIGRATION_TAG) {
@@ -308,6 +326,8 @@ function assertExactManagedMigrationStatement(statement, migrationTag) {
     acceptedHashes = PARTIAL_CARD_PAYMENTS_STATEMENT_HASHES;
   } else if (migrationTag === BYPUSULA_TRANSFER_MIGRATION_TAG) {
     acceptedHashes = BYPUSULA_TRANSFER_STATEMENT_HASHES;
+  } else if (migrationTag === PARTNERSHIP_PAYMENT_ACCOUNTS_MIGRATION_TAG) {
+    acceptedHashes = PARTNERSHIP_PAYMENT_ACCOUNTS_STATEMENT_HASHES;
   } else if (migrationTag === BYPUSULA_AUTO_SYNC_MIGRATION_TAG) {
     acceptedHashes = BYPUSULA_AUTO_SYNC_STATEMENT_HASHES;
   }
@@ -764,6 +784,7 @@ function managedColumnSpec(definition) {
 
 function parseManagedForwardStatement(statement, migrationTag) {
   if (
+    migrationTag !== TASK_ASSIGNEE_NAME_MIGRATION_TAG &&
     migrationTag !== RECORD_LIFECYCLE_MIGRATION_TAG &&
     migrationTag !== FINANCIAL_REVERSALS_MIGRATION_TAG &&
     migrationTag !== FINANCE_ACCOUNTS_LEDGER_MIGRATION_TAG &&
@@ -772,6 +793,7 @@ function parseManagedForwardStatement(statement, migrationTag) {
     migrationTag !== EXPENSE_ACCOUNT_LEDGER_MIGRATION_TAG &&
     migrationTag !== RECURRING_TASKS_EXPENSES_MIGRATION_TAG &&
     migrationTag !== COLLECTION_CARD_ACCOUNTS_MIGRATION_TAG &&
+    migrationTag !== PARTNERSHIP_PAYMENT_ACCOUNTS_MIGRATION_TAG &&
     migrationTag !== BYPUSULA_AUTO_SYNC_MIGRATION_TAG
   ) {
     return null;
@@ -882,6 +904,61 @@ export function analyzeMigrationStatement(statement, migrationTag) {
 
   assertExactManagedMigrationStatement(statement, migrationTag);
 
+  if (migrationTag === "0035_sales_pipeline" && /^ALTER TABLE `sales_/u.test(statement)) {
+    // Only these reviewed composite keys may cross a firm/project or revision boundary.
+    const keys = [
+      ["sales_interaction", "fk_sales_interaction_binding", ["customer_id", "project_id"], "customer_project", ["customer_id", "project_id"]],
+      ["sales_interaction", "fk_sales_interaction_opportunity", ["opportunity_id", "customer_id", "project_id"], "sales_opportunity", ["id", "customer_id", "project_id"]],
+      ["sales_interaction", "fk_sales_interaction_contact", ["contact_id", "customer_id"], "sales_contact", ["id", "customer_id"]],
+      ["sales_offer", "fk_sales_offer_opportunity", ["opportunity_id", "customer_id", "project_id"], "sales_opportunity", ["id", "customer_id", "project_id"]],
+      ["sales_offer_event", "fk_sales_event_revision", ["offer_id", "revision"], "sales_offer_revision", ["offer_id", "revision"]],
+      ["sales_opportunity", "fk_sales_opportunity_binding", ["customer_id", "project_id"], "customer_project", ["customer_id", "project_id"]],
+    ];
+    const columns = (names) => names.map((name) => `\`${name}\``).join(",");
+    for (const [tableName, constraintName, columnNames, referencedTableName, referencedColumnNames] of keys) {
+      const expected = `ALTER TABLE \`${tableName}\` ADD CONSTRAINT \`${constraintName}\` FOREIGN KEY (${columns(columnNames)}) REFERENCES \`${referencedTableName}\`(${columns(referencedColumnNames)}) ON DELETE restrict ON UPDATE restrict`;
+      if (statement.replaceAll(/\s+/gu, " ").trim() === expected) return { type: "foreign-key", tableName, constraintName, columnNames, referencedTableName, referencedColumnNames };
+    }
+  }
+
+  if (migrationTag === "0034_multiple_daily_visits") {
+    const normalized = statement.replaceAll(/\s+/gu, " ").trim();
+    if (normalized === "ALTER TABLE `monthly_visit_commitment` DROP INDEX `uq_monthly_visit_contract_day`") {
+      return {
+        type: "drop-index", tableName: "monthly_visit_commitment",
+        indexName: "uq_monthly_visit_contract_day",
+        columnNames: ["contract_id", "committed_on"], unique: true,
+      };
+    }
+    throw new PhpMyAdminBundleError();
+  }
+
+  if (migrationTag === "0033_receivable_regeneration") {
+    const normalized = statement.replaceAll(/\s+/gu, " ").trim();
+    if (normalized === "ALTER TABLE `receivable` ADD `active_period_month` date GENERATED ALWAYS AS (CASE WHEN record_state = 'active' THEN period_month ELSE NULL END) STORED") {
+      return {
+        type: "add-column", tableName: "receivable", columnName: "active_period_month",
+        columnSpec: {
+          dataType: "date", nullable: true, defaultValue: null,
+          generatedExpression: "casewhenrecord_state='active'thenperiod_monthelsenullend",
+        },
+      };
+    }
+    if (normalized === "CREATE UNIQUE INDEX `uq_receivable_active_contract_month` ON `receivable` (`contract_id`,`source_type`,`active_period_month`)") {
+      return {
+        type: "create-index", tableName: "receivable", indexName: "uq_receivable_active_contract_month",
+        columnNames: ["contract_id", "source_type", "active_period_month"], unique: true,
+      };
+    }
+    if (normalized === "DROP INDEX `uq_receivable_contract_month` ON `receivable`") {
+      return {
+        type: "drop-index", tableName: "receivable", indexName: "uq_receivable_contract_month",
+        columnNames: ["contract_id", "source_type", "period_month"], unique: true,
+      };
+    }
+    throw new PhpMyAdminBundleError();
+  }
+
   if (migrationTag === BYPUSULA_TRANSFER_MIGRATION_TAG &&
       /^ALTER\s+TABLE\s+`bypusula_analysis`\s+ADD\s+CONSTRAINT\s+`fk_bypusula_analysis_mapping`\s/iu.test(statement)) {
     // Exact statement hash above locks both ordered columns and FK actions.
@@ -963,8 +1040,11 @@ function managedColumnVerificationPredicate(analysis) {
     `COLUMN_NAME = ${sqlString(analysis.columnName)}`,
     `DATA_TYPE = ${sqlString(spec.dataType)}`,
     `IS_NULLABLE = ${sqlString(spec.nullable ? "YES" : "NO")}`,
-    "EXTRA = ''",
+    spec.generatedExpression === undefined ? "EXTRA = ''" : "EXTRA = 'STORED GENERATED'",
   ];
+  if (spec.generatedExpression !== undefined) {
+    predicates.push(`LOWER(REPLACE(REPLACE(GENERATION_EXPRESSION, CHAR(96), ''), ' ', '')) = ${sqlString(spec.generatedExpression)}`);
+  }
   if (spec.maxLength !== undefined) {
     predicates.push(`CHARACTER_MAXIMUM_LENGTH = ${spec.maxLength}`);
   }

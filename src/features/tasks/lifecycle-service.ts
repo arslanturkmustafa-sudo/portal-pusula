@@ -1,3 +1,4 @@
+import { type CustomerScope, requireCustomerAccess } from "@/platform/auth/customer-access";
 import { type ProjectScope, requireProjectAccess } from "@/platform/auth/project-access";
 import "server-only";
 
@@ -31,6 +32,7 @@ import { assertCanonicalUuid } from "@/platform/validation/canonical-identifiers
 export type TaskLifecycleContext = Readonly<{
   actorId: string;
   projectIds?: ProjectScope;
+  customerIds?: CustomerScope;
   correlationId: string;
   now?: Date;
 }>;
@@ -88,6 +90,7 @@ export async function changeTaskLifecycle(
     const before = await findTaskStateForUpdate(connection, taskId);
     if (!before) throw new TaskNotFoundError();
     requireProjectAccess(context.projectIds, before.projectId);
+    requireCustomerAccess(context.customerIds, before.customerId);
     if (before.version !== input.version) {
       throw new TaskVersionConflictError();
     }

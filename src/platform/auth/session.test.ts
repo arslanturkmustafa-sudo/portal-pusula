@@ -4,6 +4,8 @@ import {
   createAccountSessionToken,
   createSessionToken,
   parseSessionToken,
+  REMEMBERED_SESSION_TTL_SECONDS,
+  sessionCookieOptions,
   SESSION_TTL_SECONDS,
   verifySessionToken,
 } from "@/platform/auth/session";
@@ -42,6 +44,33 @@ describe("admin session token", () => {
 
     expect(parseSessionToken(createSessionToken(secret, now), secret, now)).toEqual({
       kind: "legacy",
+    });
+  });
+
+  it.each([undefined, "alpha"])("expires a remembered account session after 30 days (workspace %s)", (workspaceCode) => {
+    const secret = "AbcdEFgh12345678";
+    const now = Date.UTC(2026, 8, 1, 9, 0, 0);
+    const accountId = "11111111-1111-4111-8111-111111111111";
+    const standard = createAccountSessionToken(secret, accountId, 3, now, workspaceCode);
+    const remembered = createAccountSessionToken(secret, accountId, 3, now, workspaceCode, true);
+    const standardExpiry = now + SESSION_TTL_SECONDS * 1_000;
+    const rememberedExpiry = now + REMEMBERED_SESSION_TTL_SECONDS * 1_000;
+
+    expect(parseSessionToken(standard, secret, standardExpiry)).toBeNull();
+    expect(parseSessionToken(remembered, secret, standardExpiry)).toEqual({
+      accountId,
+      credentialVersion: 3,
+      kind: "account",
+      ...(workspaceCode ? { workspaceCode } : {}),
+    });
+    expect(verifySessionToken(remembered, secret, rememberedExpiry - 1_000)).toBe(true);
+    expect(verifySessionToken(remembered, secret, rememberedExpiry)).toBe(false);
+    expect(sessionCookieOptions(true, true)).toMatchObject({
+      httpOnly: true,
+      maxAge: REMEMBERED_SESSION_TTL_SECONDS,
+      path: "/",
+      sameSite: "lax",
+      secure: true,
     });
   });
 });

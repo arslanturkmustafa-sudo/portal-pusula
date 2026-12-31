@@ -10,6 +10,7 @@ vi.mock("@/features/account/repository", () => ({
   replaceUserPermissions: mocks.replacePermissions,
   listUserPermissionCodes: () => ["tasks.read"],
 }));
+vi.mock("./customer-access-repository", () => ({ readUserCustomerScope: async () => null, replaceUserCustomerScope: vi.fn() }));
 vi.mock("./project-access-repository", () => ({ readUserProjectScope: mocks.readScope, replaceUserProjectScope: mocks.replaceScope }));
 vi.mock("@/platform/audit/repository", () => ({ appendAuditEvent: mocks.audit }));
 vi.mock("@/platform/jobs/mysql-transaction", () => ({ withUtcTransaction: async (_pool: unknown, operation: (connection: object) => unknown) => operation({}) }));

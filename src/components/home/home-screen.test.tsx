@@ -57,7 +57,7 @@ describe("HomeScreen", () => {
     const user = userEvent.setup();
     render(<HomeScreen />);
 
-    await user.click(screen.getByRole("button", { name: /Atlas Makina/ }));
+    await user.click(screen.getByRole("button", { name: /Atlas Makina/, expanded: false }));
 
     expect(
       screen.getByRole("region", { name: "Atlas Makina" }),
@@ -71,6 +71,75 @@ describe("HomeScreen", () => {
     expect(screen.queryByLabelText(/haftalık gün/iu)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/ziyaret adedi/iu)).not.toBeInTheDocument();
     expect(screen.getByText("Önce sözleşmeyi kaydedin.")).toBeInTheDocument();
+  });
+
+  it("opens a focused detail view, keeps list filters and switches customers in the current section", async () => {
+    const user = userEvent.setup();
+    render(<HomeScreen />);
+    const search = screen.getByRole("searchbox", { name: "Müşteri ara" });
+    await user.type(search, "Atlas");
+    await user.click(screen.getByRole("button", { name: /Atlas Makina/u, expanded: false }));
+    expect(screen.queryByRole("table", { name: "Müşteri kayıtları" })).not.toBeInTheDocument();
+    expect(document.getElementById("customer-detail")).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Genel bilgiler" })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("button", { name: "Müşteri listesine dön" }));
+    expect(search).toHaveValue("Atlas");
+    expect(screen.getByRole("button", { name: /Atlas Makina/u, expanded: false })).toHaveFocus();
+    await user.clear(search);
+    await user.click(screen.getByRole("button", { name: /Atlas Makina/u, expanded: false }));
+    await user.click(screen.getByRole("tab", { name: "Ziyaret planı" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Müşteri değiştir" }), "sample-2");
+    expect(screen.getByRole("heading", { name: "Vega Endüstri" })).toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: "Ziyaret planı" })).toBeVisible();
+    expect(screen.queryByRole("tabpanel", { name: "Genel bilgiler" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the chosen year when returning and shows a renewal in both applicable years", async () => {
+    const project = { id: "project", displayName: "Danışmanlık", shortCode: "DAN", status: "active" };
+    const customer = {
+      id: "firma", displayName: "Örnek Firma", shortCode: "ORNEK", status: "active",
+      email: null, phone: null, contactNote: null, projects: [project],
+      overview: { contractYears: ["2026"], nextVisitOn: null },
+    };
+    const original = {
+      id: "first", customerId: customer.id, projectId: project.id, status: "active",
+      startsOn: "2026-01-01", endsOn: "2026-12-31", monthlyFeeAmount: "50000",
+      currency: "TRY", paymentDay: 5, vatMode: "exempt", vatRate: "0", internalNote: null,
+    };
+    const contracts = [original];
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/customers?relationship=customer") return Response.json({ customers: [customer] });
+      if (url === "/api/projects") return Response.json({ projects: [project] });
+      if (url === "/api/finance/receivables") {
+        return Response.json({ receivables: [], summary: { outstanding: "0", overdue: "0" } });
+      }
+      if (url.includes("/month-plans/")) return Response.json({ monthPlan: { visits: [] } });
+      if (url === "/api/customers/firma/contracts") {
+        if (init?.method === "POST") {
+          const renewal = { ...original, ...JSON.parse(String(init.body)), id: "renewal" };
+          contracts.push(renewal);
+          return Response.json({ contract: renewal }, { status: 201 });
+        }
+        return Response.json({ contracts });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    const user = userEvent.setup();
+    render(<HomeScreen live />);
+    const year = screen.getByRole("combobox", { name: "Sözleşme yılı" });
+    expect(await screen.findByText(/2027 yılında geçerli sözleşmesi olan müşteri yok/)).toBeVisible();
+    await user.selectOptions(year, "2026");
+    await user.click(screen.getByRole("button", { name: /Örnek Firma/, expanded: false }));
+    await user.click(await screen.findByRole("button", { name: "+ Yeni dönem ekle" }));
+    await user.click(screen.getByRole("button", { name: "Yeni dönemi kaydet" }));
+    await screen.findByRole("button", { name: /2027-01-01/, pressed: true });
+    await user.click(screen.getByRole("button", { name: "Müşteri listesine dön" }));
+    expect(year).toHaveValue("2026");
+    expect(screen.getByText("Örnek Firma")).toBeVisible();
+    await user.selectOptions(year, "2027");
+    await user.click(screen.getByRole("button", { name: /Örnek Firma/, expanded: false }));
+    expect(await screen.findByRole("button", { name: /2027-01-01/, pressed: true })).toBeVisible();
   });
 
   it("shows, searches and filters customer projects and requires one on create", async () => {
@@ -104,7 +173,7 @@ describe("HomeScreen", () => {
         displayName: "Zevahir Home",
         email: null,
         id: "10000000-0000-4000-8000-000000000001",
-        overview: { nextVisitOn: istanbulToday() },
+        overview: { contractYears: ["2026", "2027"], nextVisitOn: istanbulToday() },
         phone: null,
         projects: [muhendisKafasi],
         shortCode: "ZEVAHIR",
@@ -115,7 +184,7 @@ describe("HomeScreen", () => {
         displayName: "Rota Teknoloji",
         email: null,
         id: "10000000-0000-4000-8000-000000000002",
-        overview: { nextVisitOn: null },
+        overview: { contractYears: ["2027"], nextVisitOn: null },
         phone: null,
         projects: [byPusula],
         shortCode: "ROTA",
@@ -127,7 +196,7 @@ describe("HomeScreen", () => {
         displayName: "Arşiv Lojistik",
         email: null,
         id: "10000000-0000-4000-8000-000000000003",
-        overview: { nextVisitOn: istanbulToday() },
+        overview: { contractYears: [], nextVisitOn: istanbulToday() },
         phone: null,
         projects: [muhendisKafasi],
         shortCode: "ARSIV",
@@ -143,6 +212,7 @@ describe("HomeScreen", () => {
           JSON.stringify({
             customer: {
               ...customers[0],
+              overview: { nextVisitOn: null },
               displayName: postBody.displayName,
               id: "10000000-0000-4000-8000-000000000004",
               projects: [muhendisKafasi],
@@ -157,7 +227,7 @@ describe("HomeScreen", () => {
           headers: { "Content-Type": "application/json" },
         });
       }
-      if (url === "/api/customers") {
+      if (url === "/api/customers?relationship=customer") {
         return new Response(JSON.stringify({ customers }), {
           headers: { "Content-Type": "application/json" },
         });
@@ -205,6 +275,16 @@ describe("HomeScreen", () => {
     render(<HomeScreen live />);
 
     const table = await screen.findByRole("table", { name: "Müşteri kayıtları" });
+    const year = screen.getByRole("combobox", { name: "Sözleşme yılı" });
+    expect(year).toHaveValue("2027");
+    expect(within(table).getByText("Zevahir Home")).toBeInTheDocument();
+    expect(within(table).getByText("Rota Teknoloji")).toBeInTheDocument();
+    expect(within(table).queryByText("Arşiv Lojistik")).not.toBeInTheDocument();
+    await user.selectOptions(year, "2026");
+    expect(within(table).getByText("Zevahir Home")).toBeInTheDocument();
+    expect(within(table).queryByText("Rota Teknoloji")).not.toBeInTheDocument();
+    expect(screen.getByText("Kayıt / 01")).toBeInTheDocument();
+    await user.selectOptions(year, "all");
     const summary = screen.getByRole("region", { name: "Müşteri özeti" });
     expect(within(summary).getByText("Aktif müşteri").parentElement).toHaveTextContent(
       "02",
@@ -272,7 +352,7 @@ describe("HomeScreen", () => {
       displayName: "Zevahir Home",
       email: null,
       id: "10000000-0000-4000-8000-000000000001",
-      overview: { nextVisitOn: null },
+      overview: { contractYears: ["2027"], nextVisitOn: null },
       phone: null,
       projects: [],
       shortCode: "ZEVAHIR",
@@ -280,7 +360,7 @@ describe("HomeScreen", () => {
     };
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
-      if (url === "/api/customers") {
+      if (url === "/api/customers?relationship=customer") {
         return new Response(JSON.stringify({ customers: [customer] }), {
           headers: { "Content-Type": "application/json" },
         });
@@ -303,6 +383,7 @@ describe("HomeScreen", () => {
           canOpenCustomerDetails: false,
           canReadAudit: false,
           canReadBilling: false,
+          canReadContracts: true,
           canReadProjects: false,
           canReadReceivables: true,
           canReadVisits: true,
@@ -312,9 +393,7 @@ describe("HomeScreen", () => {
       />,
     );
 
-    expect(
-      await screen.findByText("Aktif · ödeme durumu bilinmiyor"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Aktif · ödeme durumu bilinmiyor")).toBeVisible();
     expect(screen.getByRole("button", { name: "Geciken" })).toBeDisabled();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Ödeme durumları alınamadı",
@@ -325,7 +404,7 @@ describe("HomeScreen", () => {
   it("does not request or infer receivable data without finance permission", async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
-      if (url !== "/api/customers") {
+      if (url !== "/api/customers?relationship=customer") {
         throw new Error(`Unexpected request: ${url}`);
       }
       return new Response(
@@ -357,6 +436,7 @@ describe("HomeScreen", () => {
           canOpenCustomerDetails: false,
           canReadAudit: false,
           canReadBilling: false,
+          canReadContracts: false,
           canReadProjects: false,
           canReadReceivables: false,
           canReadVisits: false,
@@ -371,6 +451,7 @@ describe("HomeScreen", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Geciken" })).toBeDisabled();
     expect(screen.getAllByText("Kısıtlı")).toHaveLength(3);
+    expect(screen.queryByRole("combobox", { name: "Sözleşme yılı" })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Ödeme durumları alınamadı")).not.toBeInTheDocument();
   });

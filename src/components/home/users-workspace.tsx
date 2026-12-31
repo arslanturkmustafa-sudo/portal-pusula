@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { PortalPageHeader } from "@/components/portal/portal-page-header";
+import { CUSTOMER_SCOPED_PERMISSIONS, type CustomerScope } from "@/platform/auth/customer-access";
 import { PROJECT_SCOPED_PERMISSIONS, type ProjectScope } from "@/platform/auth/project-access";
 import type { PermissionCode } from "@/platform/auth/permissions";
 import { redirectToPortalLogin } from "@/platform/navigation/portal-return-path";
@@ -17,10 +18,13 @@ type ManagedUser = Readonly<{
   id: string;
   permissions: readonly PermissionCode[];
   projectIds?: ProjectScope;
+  customerIds?: CustomerScope;
   role: "member" | "owner";
   status: "active" | "disabled";
   updatedAtUtc: string;
 }>;
+
+type CustomerOption = Readonly<{ id: string; displayName: string; shortCode: string }>;
 
 type ProjectOption = Readonly<{ id: string; displayName: string; shortCode: string }>;
 
@@ -144,7 +148,9 @@ function permissionValues(form: HTMLFormElement): PermissionCode[] {
       }
     }
   }
-  return [...selected].filter((code) => data.get("projectScope") === "all" || PROJECT_SCOPED_PERMISSIONS.includes(code)).sort();
+  return [...selected].filter((code) =>
+    (data.get("projectScope") === "all" || PROJECT_SCOPED_PERMISSIONS.includes(code)) &&
+    (data.get("customerScope") === "all" || CUSTOMER_SCOPED_PERMISSIONS.includes(code))).sort();
 }
 
 function projectValues(form: HTMLFormElement): ProjectScope {
@@ -152,26 +158,43 @@ function projectValues(form: HTMLFormElement): ProjectScope {
   return data.get("projectScope") === "all" ? null : data.getAll("projectIds").map(String);
 }
 
-function PermissionPicker({ selected, initialProjectIds = [], projects }: Readonly<{
-  selected?: readonly PermissionCode[]; initialProjectIds?: ProjectScope; projects: readonly ProjectOption[];
+function customerValues(form: HTMLFormElement): CustomerScope {
+  const data = new FormData(form);
+  return data.get("customerScope") === "all" ? null : data.getAll("customerIds").map(String);
+}
+
+function PermissionPicker({ selected, initialProjectIds = [], initialCustomerIds = [], projects, customers }: Readonly<{
+  selected?: readonly PermissionCode[]; initialProjectIds?: ProjectScope; initialCustomerIds?: CustomerScope;
+  projects: readonly ProjectOption[]; customers: readonly CustomerOption[];
 }>) {
   const [allProjects, setAllProjects] = useState(initialProjectIds === null);
+  const [allCustomers, setAllCustomers] = useState(initialCustomerIds === null);
   const initial = new Set(selected ?? []);
   return <>
     <fieldset className={styles.permissionGroup}>
       <legend>Proje erişimi</legend>
       <label><input checked={allProjects} name="projectScope" type="checkbox" value="all" onChange={(event) => setAllProjects(event.target.checked)} /><span>Tüm projeler (sonradan açılanlar dahil)</span></label>
-      <p>{allProjects ? "Aşağıdaki modül yetkileri tüm projelerde geçerlidir." : "Yalnız seçilen projeler, görevleri ve görev raporları açılır. Bağlı müşteri kartları görüntülenebilir. Genel finans, sözleşmeler, planlama, görev atama ve ByPusula aktarımı kapalıdır. Proje seçilmezse hiçbir proje açılmaz."}</p>
+      <p>{allProjects ? "Proje sınırı uygulanmaz; aşağıdaki firma seçimi ayrıca geçerlidir." : "Yalnız seçilen projeler açılır. Proje seçilmezse hiçbir proje açılmaz."}</p>
       {!allProjects && <div>{projects.length ? projects.map((project) => <label key={project.id}>
         <input defaultChecked={initialProjectIds?.includes(project.id)} name="projectIds" type="checkbox" value={project.id} />
         <span>{project.displayName} · {project.shortCode}</span>
       </label>) : <span>Seçilebilecek proje bulunmuyor.</span>}</div>}
     </fieldset>
+    <fieldset className={styles.permissionGroup}>
+      <legend>Firma erişimi</legend>
+      <label><input checked={allCustomers} name="customerScope" type="checkbox" value="all" onChange={(event) => setAllCustomers(event.target.checked)} /><span>Tüm firmalar (sonradan eklenenler dahil)</span></label>
+      <p>Firma, müşteri kaydını ifade eder. Yalnız hem proje hem firma iznine uyan kayıtlar görünür. Firma seçilmezse hiçbir firma veya firma görevi açılmaz. Seçili firmalarla sınırlı hesaplarda firmasız görevler de gizlenir.</p>
+      {!allCustomers && <div>{customers.length ? customers.map((customer) => <label key={customer.id}>
+        <input defaultChecked={initialCustomerIds?.includes(customer.id)} name="customerIds" type="checkbox" value={customer.id} />
+        <span>{customer.displayName} · {customer.shortCode}</span>
+      </label>) : <span>Seçilebilecek firma bulunmuyor.</span>}</div>}
+    </fieldset>
+    {(!allProjects || !allCustomers) && <p className={styles.securityNote}>Sınırlı erişimde genel finans, sözleşmeler, ziyaretler, planlama, işlem geçmişi, görev atama ve ByPusula aktarımı kapalıdır. Firma sınırı varsa ortak proje bilgileri de düzenlenemez.</p>}
     <div className={styles.permissionGrid}>
       {permissionGroups.map((group) => <fieldset className={styles.permissionGroup} key={group.label}>
         <legend>{group.label}</legend><p>{group.description}</p><div>
           {group.permissions.map((permission) => <label key={permission.code}>
-            <input defaultChecked={initial.has(permission.code)} disabled={!allProjects && !PROJECT_SCOPED_PERMISSIONS.includes(permission.code)} name="permissions" type="checkbox" value={permission.code} />
+            <input defaultChecked={initial.has(permission.code)} disabled={(!allProjects && !PROJECT_SCOPED_PERMISSIONS.includes(permission.code)) || (!allCustomers && !CUSTOMER_SCOPED_PERMISSIONS.includes(permission.code))} name="permissions" type="checkbox" value={permission.code} />
             <span>{permission.label}</span>
           </label>)}
         </div>
@@ -182,9 +205,10 @@ function PermissionPicker({ selected, initialProjectIds = [], projects }: Readon
 
 function UserAccessEditor({
   onSaved,
+  customers,
   projects,
   user,
-}: Readonly<{ onSaved: (user: ManagedUser) => void; user: ManagedUser; projects: readonly ProjectOption[] }>) {
+}: Readonly<{ onSaved: (user: ManagedUser) => void; user: ManagedUser; projects: readonly ProjectOption[]; customers: readonly CustomerOption[] }>) {
   const [state, setState] = useState<"idle" | "saving" | "error" | "saved">("idle");
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -196,6 +220,7 @@ function UserAccessEditor({
         body: JSON.stringify({
           permissions: permissionValues(form),
           projectIds: projectValues(form),
+          customerIds: customerValues(form),
           status: new FormData(form).get("status"),
         }),
         credentials: "same-origin",
@@ -229,7 +254,7 @@ function UserAccessEditor({
           <option value="disabled">Devre dışı</option>
         </select>
       </label>
-      <PermissionPicker key={user.credentialVersion} projects={projects} initialProjectIds={user.projectIds ?? null} selected={user.permissions} />
+      <PermissionPicker key={user.credentialVersion} projects={projects} customers={customers} initialCustomerIds={user.customerIds ?? null} initialProjectIds={user.projectIds ?? null} selected={user.permissions} />
       <div className={styles.editorActions}>
         <span aria-live="polite">
           {state === "error"
@@ -246,7 +271,50 @@ function UserAccessEditor({
   );
 }
 
+function UserPasswordReset({ user }: Readonly<{ user: ManagedUser }>) {
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [message, setMessage] = useState("");
+  if (user.role === "owner") return null;
+
+  async function reset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    if (data.get("newPassword") !== data.get("confirmation")) {
+      setMessage("Parola tekrarı eşleşmiyor."); setState("error"); return;
+    }
+    setState("saving");
+    try {
+      const response = await fetch(`/api/users/${user.id}/password`, {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newPassword: data.get("newPassword"), confirmation: data.get("confirmation") }),
+      });
+      if (response.status === 401) return redirectToPortalLogin();
+      if (!response.ok) throw new Error("Password reset failed.");
+      form.reset(); setState("saved");
+    } catch {
+      setMessage("Parola yenilenemedi. Hesabın aktif olduğunu kontrol edip yeniden deneyin."); setState("error");
+    }
+  }
+
+  return <details className={styles.passwordPanel}>
+    <summary>Parolayı yenile</summary>
+    <form className={styles.editor} onSubmit={reset}>
+      <p className={styles.securityNote}>Giriş e-postası: <strong>{user.email}</strong>. Yeni parola en az 12 karakter olmalıdır. Mevcut oturumlar kapanır; firma, proje ve modül izinleri korunur.</p>
+      <div className={styles.identityFields}>
+        <label><span>Yeni parola</span><input name="newPassword" type="password" autoComplete="new-password" minLength={12} maxLength={256} required /></label>
+        <label><span>Yeni parola tekrarı</span><input name="confirmation" type="password" autoComplete="new-password" minLength={12} maxLength={256} required /></label>
+      </div>
+      {state === "error" && <p role="alert" className={styles.error}>{message}</p>}
+      {state === "saved" && <p role="status">Parola yenilendi. Kullanıcı yeni parolasıyla giriş yapabilir.</p>}
+      <button className="primary-action" type="submit" disabled={state === "saving" || user.status !== "active"}>{state === "saving" ? "Yenileniyor…" : "Yeni parolayı kaydet"}</button>
+    </form>
+  </details>;
+}
+
 export function UsersWorkspace() {
+  const [customers, setCustomers] = useState<readonly CustomerOption[]>([]);
+  const [customersReady, setCustomersReady] = useState(false);
   const [projects, setProjects] = useState<readonly ProjectOption[]>([]);
   const [createRevision, setCreateRevision] = useState(0);
   const [projectsReady, setProjectsReady] = useState(false);
@@ -265,6 +333,16 @@ export function UsersWorkspace() {
       }).catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         setProjectsReady(false);
+      });
+    void fetch("/api/customers", { cache: "no-store", credentials: "same-origin", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Customers unavailable.");
+        const payload = await response.json() as { customers: CustomerOption[] };
+        setCustomers(payload.customers);
+        setCustomersReady(true);
+      }).catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setCustomersReady(false);
       });
     void fetch("/api/users", {
       cache: "no-store",
@@ -310,6 +388,7 @@ export function UsersWorkspace() {
           password: data.get("password"),
           permissions: permissionValues(form),
           projectIds: projectValues(form),
+          customerIds: customerValues(form),
         }),
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -338,7 +417,7 @@ export function UsersWorkspace() {
     <>
       <PortalPageHeader
         context="Ekip ve erişim"
-        note="Her hesabın görebileceği modülleri belirleyin; finans yetkileri ayrıca açılır."
+        note="Her hesabın erişebileceği projeleri, firmaları ve modülleri belirleyin."
         title="Kullanıcılar"
       />
 
@@ -360,10 +439,10 @@ export function UsersWorkspace() {
           <p className={styles.securityNote}>
             Parolayı güvenli bir kanaldan iletin. Portal parolayı tekrar göstermez veya loglamaz.
           </p>
-          <PermissionPicker key={createRevision} projects={projects} />
-          {!projectsReady && <p role="alert">Proje listesi yüklenmeden yetkiler kaydedilemez.</p>}
+          <PermissionPicker key={createRevision} projects={projects} customers={customers} />
+          {(!projectsReady || !customersReady) && <p role="alert">Proje ve firma listeleri yüklenmeden yetkiler kaydedilemez.</p>}
           {createState === "error" ? <p className={styles.error} role="alert">Hesap oluşturulamadı. Alanları, e-posta benzersizliğini ve yetki bağımlılıklarını kontrol edin.</p> : null}
-          <button className="primary-action" disabled={createState === "saving" || !projectsReady} type="submit">
+          <button className="primary-action" disabled={createState === "saving" || !projectsReady || !customersReady} type="submit">
             {createState === "saving" ? "Hesap oluşturuluyor…" : "Hesabı oluştur"}
           </button>
         </form>
@@ -381,7 +460,8 @@ export function UsersWorkspace() {
                 {user.role === "owner" ? "Sahip" : user.status === "active" ? "Aktif" : "Kapalı"}
               </span>
             </summary>
-            {projectsReady ? <UserAccessEditor onSaved={replaceUser} projects={projects} user={user} /> : <p role="alert">Proje listesi yüklenemedi veya yükleniyor; sayfayı yenileyin.</p>}
+            {projectsReady && customersReady ? <UserAccessEditor onSaved={replaceUser} projects={projects} customers={customers} user={user} /> : <p role="alert">Proje veya firma listesi yüklenemedi veya yükleniyor; sayfayı yenileyin.</p>}
+            <UserPasswordReset user={user} />
           </details>
         ))}
       </section>

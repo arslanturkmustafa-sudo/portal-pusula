@@ -71,6 +71,7 @@ export const contributionStatusSchema = z.enum([
 ]);
 
 const commissionShape = {
+  paymentAccountId: uuidSchema.nullable().default(null),
   agencyCollectedOn: nullableDateSchema,
   closedOn: dateSchema,
   commissionBasisAmount: positiveMoneySchema,
@@ -85,6 +86,7 @@ const commissionShape = {
 
 function validateCommissionDates(
   value: Readonly<{
+    paymentAccountId: string | null;
     agencyCollectedOn: string | null;
     closedOn: string;
     paidOn: string | null;
@@ -92,6 +94,9 @@ function validateCommissionDates(
   }>,
   context: z.RefinementCtx,
 ): void {
+  if (value.status !== "paid" && value.paymentAccountId !== null) {
+    context.addIssue({ code: "custom", message: "Hesap yalnız ödenmiş pay için seçilir.", path: ["paymentAccountId"] });
+  }
   const add = (path: "agencyCollectedOn" | "paidOn", message: string) =>
     context.addIssue({ code: "custom", message, path: [path] });
   if (value.status === "expected" || value.status === "cancelled") {
@@ -181,6 +186,7 @@ export const updateContributionInputSchema = z
 
 export const createContributionReceiptInputSchema = z
   .object({
+    paymentAccountId: uuidSchema,
     amount: positiveMoneySchema,
     clientOperationKey: uuidSchema,
     note: nullableTextSchema.default(null),

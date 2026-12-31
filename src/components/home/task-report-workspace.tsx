@@ -1,4 +1,6 @@
 "use client";
+import { useWorkspace } from "@/components/portal/workspace-context";
+import { PRIMARY_WORKSPACE_CODE } from "@/platform/workspaces/identity";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -89,6 +91,7 @@ function isReportCustomer(value: unknown): value is ReportCustomer {
 }
 
 export function TaskReportWorkspace() {
+  const workspace = useWorkspace();
   const searchParams = useSearchParams();
   const query = searchParams.toString();
   const customerId = searchParams.get("customerId");
@@ -285,14 +288,14 @@ export function TaskReportWorkspace() {
 
       <article className={styles.report} aria-labelledby="task-report-title">
         <header className={styles.reportHeader}>
-          <Image
+          {workspace.code === PRIMARY_WORKSPACE_CODE ? <Image
             alt="Mühendis Kafası Eğitim Danışmanlık"
             height={100}
             priority
             src="/brand/muhendis-kafasi-logo.png"
             unoptimized
             width={191}
-          />
+          /> : <strong>{workspace.displayName}</strong>}
           <div>
             <p>PORTAL PUSULA / OPERASYON RAPORU</p>
             <h1 id="task-report-title">Firma görev raporu</h1>
@@ -343,7 +346,7 @@ export function TaskReportWorkspace() {
         </section>
 
         <footer className={styles.reportFooter}>
-          <span>Mühendis Kafası Eğitim Danışmanlık</span>
+          <span>{workspace.code === PRIMARY_WORKSPACE_CODE ? "Mühendis Kafası Eğitim Danışmanlık" : workspace.displayName}</span>
           <span>Portal Pusula tarafından oluşturuldu</span>
         </footer>
       </article>

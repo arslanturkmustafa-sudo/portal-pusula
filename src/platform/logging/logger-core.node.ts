@@ -24,6 +24,13 @@ export const LOG_REDACTION_PATHS = [
   "databaseUrl",
   "DATABASE_URL",
   "DB_PASSWORD",
+  "WORKSPACE_ENCRYPTION_KEY",
+  "databasePassword",
+  "adminPassword",
+  "credentials",
+  "*.databasePassword",
+  "*.adminPassword",
+  "*.credentials",
   "CRON_BEARER_TOKEN",
   "BYPUSULA_SYNC_SECRET",
   "READINESS_BEARER_TOKEN",
@@ -132,6 +139,9 @@ export const LOG_REDACTION_PATHS = [
   "*.*.mail",
   "*.*.emailMessage",
   "*.*.emailPayload",
+  ...["VAPID_PRIVATE_KEY", "privateKey", "endpoint", "p256dh", "auth", "subscription"].flatMap((field) => [field, `*.${field}`, `*.*.${field}`]),
+  ...["GOOGLE_CALENDAR_SERVICE_ACCOUNT_JSON", "private_key", "assertion", "access_token", "refresh_token"].flatMap((field) =>
+    [field, `*.${field}`, `*.*.${field}`, `*.*.*.${field}`]),
 ] as const;
 
 function loggerOptions(level: LevelWithSilent): LoggerOptions {

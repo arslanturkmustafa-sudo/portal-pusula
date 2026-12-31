@@ -23,6 +23,12 @@ function isRealIsoDate(value: string): boolean {
 }
 
 const taskTitleSchema = z.string().trim().min(1).max(191);
+const assigneeNameSchema = z.preprocess(emptyToNull, z.string().min(1).max(191).nullable());
+function validateAssignment(value: { assigneeUserAccountId?: string | null; assigneeName?: string | null }, context: z.RefinementCtx) {
+  if (value.assigneeUserAccountId && value.assigneeName) {
+    context.addIssue({ code: "custom", path: ["assigneeName"], message: "Select a user or enter a name, not both." });
+  }
+}
 const taskDescriptionSchema = z.preprocess(
   emptyToNull,
   z.union([z.string().min(1).max(4000), z.null()]),
@@ -112,6 +118,7 @@ function validateRecurrenceState(
 export const createTaskInputSchema = z
   .object({
     assigneeUserAccountId: optionalUuidSchema.optional(),
+    assigneeName: assigneeNameSchema.optional(),
     customerId: optionalUuidSchema.default(null),
     description: taskDescriptionSchema.default(null),
     dueOn: optionalDateSchema.default(null),
@@ -126,6 +133,7 @@ export const createTaskInputSchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    validateAssignment(value, context);
     validateRecurrenceState(
       {
         dueOn: value.dueOn,
@@ -149,6 +157,7 @@ export const createTaskInputSchema = z
 export const updateTaskInputSchema = z
   .object({
     assigneeUserAccountId: optionalUuidSchema.optional(),
+    assigneeName: assigneeNameSchema.optional(),
     customerId: optionalUuidSchema.optional(),
     description: taskDescriptionSchema.optional(),
     dueOn: optionalDateSchema.optional(),
@@ -165,6 +174,7 @@ export const updateTaskInputSchema = z
   .strict()
   .refine((value) => Object.keys(value).some((key) => key !== "version"))
   .superRefine((value, context) => {
+    validateAssignment(value, context);
     if (
       value.recurrenceFrequency === null &&
       value.recurrenceEndsOn !== undefined &&

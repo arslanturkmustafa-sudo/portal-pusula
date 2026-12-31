@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NotificationSettingsWorkspace } from "@/components/home/notification-settings-workspace";
 
+vi.mock("@/components/home/google-calendar-settings", () => ({ GoogleCalendarSettings: () => null }));
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();

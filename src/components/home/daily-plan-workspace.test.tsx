@@ -61,6 +61,34 @@ function weekRange(value: string) {
 }
 
 describe("DailyPlanWorkspace", () => {
+  it("offers owners a separate personal reminder calendar with an import snapshot notice", async () => {
+    const today = currentIstanbulDate();
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ date: today, items: [] })));
+    const { rerender } = render(<DailyPlanWorkspace />);
+    expect(screen.queryByRole("link", { name: "Telefon takvimi için indir" })).not.toBeInTheDocument();
+    rerender(<DailyPlanWorkspace canExportPersonalCalendar />);
+    expect(screen.getByRole("link", { name: "Telefon takvimi için indir" })).toHaveAttribute(
+      "href", `/api/daily-plan/personal-calendar?date=${today}&view=day`,
+    );
+    expect(screen.getByText(/Dosya otomatik eşitlenmez/u)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Planlanan ziyaretler yükleniyor…")).not.toBeInTheDocument());
+  });
+
+  it("opens the reminder's validated date and view instead of replacing them with today's plan", async () => {
+    const date = "2026-10-20";
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
+      date, items: [], tasks: [], view: "week", range: weekRange(date),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<DailyPlanWorkspace initialDate={date} initialView="week" />);
+    expect(screen.getByLabelText("Plan tarihi")).toHaveValue(date);
+    expect(screen.getByRole("button", { name: "Haftalık" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      `/api/daily-plan?date=${date}&view=week`, expect.objectContaining({ cache: "no-store" }),
+    ));
+    await waitFor(() => expect(screen.queryByText("Planlanan ziyaretler yükleniyor…")).not.toBeInTheDocument());
+  });
+
   it("loads Istanbul today and separates timed and untimed visits", async () => {
     const today = currentIstanbulDate();
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
@@ -358,9 +386,9 @@ describe("DailyPlanWorkspace", () => {
         | "month";
       return jsonResponse({
         customers: [
-          { code: "ATLAS", id: atlasId, name: "Atlas Makina" },
-          { code: "VEGA", id: vegaId, name: "Vega Endüstri" },
-          { code: "NOVA", id: emptyCustomerId, name: "Nova Kimya" },
+          { code: "ATLAS", hasActiveContract: true, id: atlasId, name: "Atlas Makina" },
+          { code: "VEGA", hasActiveContract: false, id: vegaId, name: "Vega Endüstri" },
+          { code: "NK06", hasActiveContract: true, id: emptyCustomerId, name: "Nova Kimya" },
         ],
         date,
         items: [
@@ -424,13 +452,47 @@ describe("DailyPlanWorkspace", () => {
     expect(screen.getByText("Vega Endüstri", { selector: "strong" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "ICS indir" })).not.toBeInTheDocument();
     expect(
-      screen.getByRole("option", { name: "Nova Kimya · NOVA" }),
+      screen.getByRole("option", { name: "Nova Kimya · NK06" }),
     ).toBeInTheDocument();
+    const customerFilter = screen.getByLabelText("Takvimi müşteriye göre filtrele");
+    const customerOptions = within(customerFilter);
+    expect(
+      customerOptions.queryByRole("option", { name: "Vega Endüstri · VEGA" }),
+    ).not.toBeInTheDocument();
 
-    await user.selectOptions(
-      screen.getByLabelText("Takvimi müşteriye göre filtrele"),
-      atlasId,
-    );
+    const customerSearch = screen.getByRole("searchbox", { name: "Firma adı veya kodu" });
+    await user.type(customerSearch, "makina");
+    expect(
+      customerOptions.getByRole("option", { name: "Atlas Makina · ATLAS" }),
+    ).toBeInTheDocument();
+    expect(
+      customerOptions.queryByRole("option", { name: "Nova Kimya · NK06" }),
+    ).not.toBeInTheDocument();
+    await user.clear(customerSearch);
+    await user.type(customerSearch, "nk06");
+    expect(
+      customerOptions.getByRole("option", { name: "Nova Kimya · NK06" }),
+    ).toBeInTheDocument();
+    expect(
+      customerOptions.queryByRole("option", { name: "Atlas Makina · ATLAS" }),
+    ).not.toBeInTheDocument();
+    await user.clear(customerSearch);
+
+    const showAllCustomers = screen.getByRole("checkbox", { name: "Tüm firmaları göster" });
+    await user.click(showAllCustomers);
+    expect(
+      customerOptions.getByRole("option", { name: "Vega Endüstri · VEGA" }),
+    ).toBeInTheDocument();
+    await user.selectOptions(customerFilter, vegaId);
+    expect(screen.queryByText("Atlas Makina", { selector: "strong" })).not.toBeInTheDocument();
+    await user.click(showAllCustomers);
+    expect(customerFilter).toHaveValue("");
+    expect(
+      customerOptions.queryByRole("option", { name: "Vega Endüstri · VEGA" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Vega Endüstri", { selector: "strong" })).toBeInTheDocument();
+
+    await user.selectOptions(customerFilter, atlasId);
     expect(screen.queryByText("Vega Endüstri", { selector: "strong" })).not.toBeInTheDocument();
     const icsLink = screen.getByRole("link", { name: "ICS indir" });
     expect(icsLink).toHaveAttribute(

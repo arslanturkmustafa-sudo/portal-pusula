@@ -62,6 +62,7 @@ describe("partnership finance validation", () => {
 
   it("accepts a positive receipt and rejects direct receipt fields on contribution", () => {
     expect(createContributionReceiptInputSchema.parse({
+      paymentAccountId: "10000000-0000-4000-8000-000000000001",
       amount: "3000",
       clientOperationKey: operationKey,
       receivedOn: "2026-09-16",

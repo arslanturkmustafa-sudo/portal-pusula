@@ -1,3 +1,4 @@
+import { readUserCustomerScope } from "@/features/account/customer-access-repository";
 import { readUserProjectScope } from "@/features/account/project-access-repository";
 import "server-only";
 import type { Pool, RowDataPacket } from "mysql2/promise";
@@ -18,6 +19,7 @@ export async function assertSyncActor(pool: Pool, configuration: SyncConfigurati
     const role = rows[0]?.role;
     if (role !== "owner" && role !== "member") throw new SyncAccessDenied();
     if (role !== "owner" && await readUserProjectScope(connection, configuration.actorId) !== null) throw new SyncAccessDenied();
+    if (role !== "owner" && await readUserCustomerScope(connection, configuration.actorId) !== null) throw new SyncAccessDenied();
     const permissions = await listUserPermissionCodes(connection, configuration.actorId);
     if (!( ["tasks.read", "tasks.write", "customers.read", "projects.read"] as const).every(permission => hasPermission({ role, permissions }, permission))) throw new SyncAccessDenied();
   });

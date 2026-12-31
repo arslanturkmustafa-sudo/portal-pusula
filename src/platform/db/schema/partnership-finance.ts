@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm/mysql-core";
 
 import { project } from "./project";
+import { financeTransaction } from "./finance-account";
 
 export const partnershipCommission = mysqlTable(
   "partnership_commission",
@@ -35,6 +36,7 @@ export const partnershipCommission = mysqlTable(
     status: varchar("status", { length: 24 }).default("expected").notNull(),
     agencyCollectedOn: date("agency_collected_on", { mode: "string" }),
     paidOn: date("paid_on", { mode: "string" }),
+    financeTransactionId: char("finance_transaction_id", { length: 36 }),
     note: varchar("note", { length: 2000 }),
     version: int("version", { unsigned: true }).default(1).notNull(),
     createdAtUtc: datetime("created_at_utc", { fsp: 6, mode: "string" })
@@ -45,6 +47,9 @@ export const partnershipCommission = mysqlTable(
       .notNull(),
   },
   (table) => [
+    uniqueIndex("uq_partnership_commission_finance_transaction").on(table.financeTransactionId),
+    foreignKey({ name: "fk_partnership_commission_finance_transaction", columns: [table.financeTransactionId], foreignColumns: [financeTransaction.id] }).onDelete("restrict").onUpdate("restrict"),
+    check("chk_partnership_commission_finance_transaction", sql`${table.financeTransactionId} IS NULL OR (BINARY ${table.status} = BINARY 'paid' AND OCTET_LENGTH(${table.financeTransactionId}) = 36 AND BINARY ${table.financeTransactionId} REGEXP '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')`),
     check(
       "chk_partnership_commission_identity",
       sql`OCTET_LENGTH(${table.id}) = 36
@@ -245,6 +250,7 @@ export const partnershipContributionReceipt = mysqlTable(
     id: char("id", { length: 36 }).primaryKey(),
     clientOperationKey: char("client_operation_key", { length: 36 }).notNull(),
     contributionId: char("contribution_id", { length: 36 }).notNull(),
+    financeTransactionId: char("finance_transaction_id", { length: 36 }),
     amount: decimal("amount", { precision: 19, scale: 4 }).notNull(),
     receivedOn: date("received_on", { mode: "string" }).notNull(),
     entryType: varchar("entry_type", { length: 16 })
@@ -258,6 +264,9 @@ export const partnershipContributionReceipt = mysqlTable(
       .notNull(),
   },
   (table): MySqlTableExtraConfigValue[] => [
+    uniqueIndex("uq_partnership_receipt_finance_transaction").on(table.financeTransactionId),
+    foreignKey({ name: "fk_partnership_receipt_finance_transaction", columns: [table.financeTransactionId], foreignColumns: [financeTransaction.id] }).onDelete("restrict").onUpdate("restrict"),
+    check("chk_partnership_receipt_finance_transaction", sql`${table.financeTransactionId} IS NULL OR (OCTET_LENGTH(${table.financeTransactionId}) = 36 AND BINARY ${table.financeTransactionId} REGEXP '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')`),
     check(
       "chk_partnership_contribution_receipt_identity",
       sql`OCTET_LENGTH(${table.id}) = 36

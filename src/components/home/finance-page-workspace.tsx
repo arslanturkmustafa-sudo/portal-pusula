@@ -38,6 +38,7 @@ type FinanceAccount = Readonly<{
 }>;
 
 type FinancePageWorkspaceProps = Readonly<{
+  initialCustomerId?: string;
   capabilities: Readonly<{
     canReadAudit: boolean;
     canReadAccounts: boolean;
@@ -47,7 +48,7 @@ type FinancePageWorkspaceProps = Readonly<{
   }>;
 }>;
 
-export function FinancePageWorkspace({ capabilities }: FinancePageWorkspaceProps) {
+export function FinancePageWorkspace({ capabilities, initialCustomerId }: FinancePageWorkspaceProps) {
   const [accounts, setAccounts] = useState<readonly FinanceAccount[]>([]);
   const [customers, setCustomers] = useState<readonly FinanceCustomer[]>([]);
   const [projects, setProjects] = useState<readonly FinanceProject[]>([]);
@@ -159,6 +160,7 @@ export function FinancePageWorkspace({ capabilities }: FinancePageWorkspaceProps
         accounts={accounts}
         capabilities={capabilities}
         customers={customers}
+        initialCustomerId={initialCustomerId}
         live
         projects={projects}
       />

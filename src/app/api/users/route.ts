@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -12,8 +13,6 @@ import {
   authenticatePrincipalRequest,
   type AuthenticatedPrincipal,
 } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import {
   isJsonWriteRequest,
@@ -32,10 +31,6 @@ function json(body: unknown, status = 200): NextResponse {
   );
   response.headers.set("X-Content-Type-Options", "nosniff");
   return response;
-}
-
-function databasePool() {
-  return getPlatformDatabasePool(getDatabaseProbeEnvironment());
 }
 
 type AccountManagerAuthorization =
@@ -65,7 +60,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return json({ status: "validation_error" }, 400);
   }
   try {
-    return json({ users: await listManagedUsers(databasePool()) });
+    return json({ users: await listManagedUsers(await getWorkspaceDatabasePool(authorization.principal)) });
   } catch {
     return json({ status: "service_unavailable" }, 503);
   }
@@ -80,9 +75,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
   try {
     const input = createManagedUserInputSchema.parse(
-      await readJsonWriteBody(request, 16_384),
+      await readJsonWriteBody(request, 32_768),
     );
-    const user = await createManagedUser(databasePool(), input, {
+    const user = await createManagedUser(await getWorkspaceDatabasePool(authorization.principal), input, {
       actorId: authorization.principal.accountId,
       correlationId: correlationIdFromHeaders(request.headers),
     });

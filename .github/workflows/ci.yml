@@ -54,6 +54,9 @@ jobs:
       - name: Disposable MariaDB tests
         run: npm run test:mariadb
 
+      - name: Disposable push delivery and migration tests
+        run: npm run test:push:mariadb
+
       - name: Production build
         run: npm run build
 

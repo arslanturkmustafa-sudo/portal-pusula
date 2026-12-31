@@ -8,6 +8,12 @@ import {
 const accountId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 describe("task input", () => {
+  it("accepts a trimmed external assignee but rejects ambiguous and overlong assignment", () => {
+    expect(createTaskInputSchema.parse({ title: "Görev", assigneeName: "  Ayşe Yılmaz  " })).toMatchObject({ assigneeName: "Ayşe Yılmaz" });
+    expect(updateTaskInputSchema.parse({ version: 1, assigneeName: " " })).toMatchObject({ assigneeName: null });
+    expect(() => createTaskInputSchema.parse({ title: "Görev", assigneeName: "Ayşe", assigneeUserAccountId: accountId })).toThrow();
+    expect(() => updateTaskInputSchema.parse({ version: 1, assigneeName: "a".repeat(192) })).toThrow();
+  });
   it("trims text and supplies the Kanban defaults", () => {
     expect(
       createTaskInputSchema.parse({

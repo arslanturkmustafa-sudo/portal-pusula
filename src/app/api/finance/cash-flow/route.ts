@@ -1,11 +1,10 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { cashFlowFilterSchema, getCashFlowReport } from "@/features/finance";
 import { authenticatePrincipalRequest } from "@/platform/auth/server-auth";
 import { hasPermission } from "@/platform/auth/permissions";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import {
   CORRELATION_ID_HEADER,
   correlationIdFromHeaders,
@@ -55,7 +54,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     });
     return json(
       await getCashFlowReport(
-        getPlatformDatabasePool(getDatabaseProbeEnvironment()),
+        await getWorkspaceDatabasePool(principal),
         filter,
       ),
       200,

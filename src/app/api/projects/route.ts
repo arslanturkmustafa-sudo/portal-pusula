@@ -1,3 +1,5 @@
+import { customerScope } from "@/platform/auth/customer-access";
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { projectScope, ProjectAccessDeniedError } from "@/platform/auth/project-access";
 import { Buffer } from "node:buffer";
 
@@ -14,8 +16,6 @@ import {
   authenticateAdminRequest,
   type AuthenticatedAdmin,
 } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import { requestLogger } from "@/platform/logging/logger";
 import { safeMySqlErrorCode } from "@/platform/logging/mysql-error-code";
@@ -32,10 +32,6 @@ function json(body: unknown, status = 200): NextResponse {
     "private, no-store, max-age=0, must-revalidate",
   );
   return response;
-}
-
-function databasePool() {
-  return getPlatformDatabasePool(getDatabaseProbeEnvironment());
 }
 
 function sameOrigin(request: NextRequest): boolean {
@@ -97,7 +93,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return json({ status: "validation_error" }, 400);
   }
   try {
-    return json({ projects: await listProjects(databasePool(), projectScope(principal)) });
+    return json({ projects: await listProjects(await getWorkspaceDatabasePool(principal), projectScope(principal), customerScope(principal)) });
   } catch {
     return json({ status: "service_unavailable" }, 503);
   }
@@ -114,7 +110,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const correlationId = correlationIdFromHeaders(request.headers);
   try {
     const input = createProjectInputSchema.parse(await readBody(request));
-    const project = await createProject(databasePool(), input, {
+    const project = await createProject(await getWorkspaceDatabasePool(principal), input, {
       actorId: actorId(principal),
       projectIds: projectScope(principal),
       correlationId,

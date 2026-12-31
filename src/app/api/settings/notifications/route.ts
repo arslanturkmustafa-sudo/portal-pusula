@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -10,8 +11,6 @@ import {
   authenticatePrincipalRequest,
   type AuthenticatedPrincipal,
 } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import {
   isJsonWriteRequest,
@@ -30,10 +29,6 @@ function json(body: unknown, status = 200): NextResponse {
   );
   response.headers.set("X-Content-Type-Options", "nosniff");
   return response;
-}
-
-function databasePool() {
-  return getPlatformDatabasePool(getDatabaseProbeEnvironment());
 }
 
 type OwnerAuthorization =
@@ -67,7 +62,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const { principal } = authorization;
     return json({
       settings: await getNotificationSettings(
-        databasePool(),
+        await getWorkspaceDatabasePool(authorization.principal),
         principal.accountId,
         principal.email,
       ),
@@ -94,7 +89,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
     const { principal } = authorization;
     return json({
       settings: await updateNotificationSettings(
-        databasePool(),
+        await getWorkspaceDatabasePool(authorization.principal),
         principal.accountId,
         input,
         {

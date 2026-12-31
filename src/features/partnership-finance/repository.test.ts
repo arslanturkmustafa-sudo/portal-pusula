@@ -102,6 +102,9 @@ describe("partnership finance repository", () => {
     await insertContributionReceiptIdempotently(
       { execute } as unknown as PoolConnection,
       {
+        financeTransactionId: null,
+        paymentAccountId: null,
+        paymentAccountName: null,
         amount: receiptRow.amount,
         clientOperationKey: receiptRow.client_operation_key,
         contributionId: receiptRow.contribution_id,

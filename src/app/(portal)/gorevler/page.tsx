@@ -24,6 +24,7 @@ export default async function TasksPage({ searchParams }: TasksPageProps) {
         initialCreate={action === "create"}
         key={action === "create" ? "quick-create" : "workspace"}
         capabilities={{
+          canAssignTasks: can("tasks.assign"),
           canExportReports: can("tasks.reports.export"),
           canLifecycleTasks: can("tasks.lifecycle"),
           canReadAudit: can("audit.read"),

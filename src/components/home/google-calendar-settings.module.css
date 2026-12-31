@@ -1,0 +1,151 @@
+.panel {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--sheet);
+  box-shadow: 0 8px 24px rgb(16 24 40 / 5%);
+}
+
+.header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 22px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.header p,
+.header h2,
+.content p,
+.lastSync {
+  margin: 0;
+}
+
+.header p {
+  margin-bottom: 4px;
+  color: var(--ink-soft);
+  font-size: 0.62rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.header h2 {
+  font-size: 1.18rem;
+  letter-spacing: -0.025em;
+}
+
+.header span:not(.icon) {
+  display: block;
+  margin-top: 5px;
+  color: var(--ink-soft);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
+.icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 12px;
+  background: #edf1ff;
+  color: #3656d4;
+}
+
+.icon svg {
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.content {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+  font-size: 0.76rem;
+  line-height: 1.55;
+}
+
+.status,
+.synced {
+  display: grid;
+  gap: 5px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--sheet-soft);
+}
+
+.synced {
+  border-color: #cfe9df;
+  background: #f2faf7;
+  color: #146a4f;
+}
+
+.lastSync {
+  display: grid;
+  gap: 4px;
+}
+
+.lastSync dt,
+.hint {
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+}
+
+.lastSync dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+
+.lastSync small {
+  color: var(--ink-soft);
+}
+
+.error {
+  color: #8a382b;
+}
+
+.actions {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.syncButton {
+  min-height: 42px;
+  padding: 10px 18px;
+  border: 1px solid #3656d4;
+  border-radius: 9px;
+  background: #3656d4;
+  color: white;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.syncButton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.syncButton:focus-visible {
+  outline: 3px solid #99aaf5;
+  outline-offset: 3px;
+}
+
+@media (max-width: 760px) {
+  .header,
+  .content {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+}

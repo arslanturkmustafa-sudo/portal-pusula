@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -9,8 +10,18 @@ import {
 } from "react";
 
 import { RecordLifecycleControls } from "@/components/portal/record-lifecycle-controls";
+import {
+  customerContractYears,
+  isContractValidInYear,
+  type CustomerContractYear,
+} from "@/features/customers/contract-years";
+import { CustomerStatementWorkspace } from "./customer-statement-workspace";
+import { CustomerBillingWorkspace } from "./customer-billing-workspace";
 
 import { VisitWorkItemsEditor } from "./visit-work-items-editor";
+import styles from "./customer-workspace.module.css";
+
+export type CustomerWorkspaceTab = "general" | "visits" | "statement" | "billing";
 
 type VatMode = "exempt" | "exclusive" | "inclusive";
 type ProjectStatus =
@@ -128,19 +139,23 @@ type CustomerDraft = {
 };
 
 type CustomerWorkspaceProps = Readonly<{
+  activeTab?: CustomerWorkspaceTab;
   availableProjects?: readonly ProjectDto[];
   capabilities?: Readonly<{
     canLifecycleContracts: boolean;
     canLifecycleCustomers: boolean;
     canReadAudit: boolean;
+    canReadReceivables?: boolean;
     canWriteTasks?: boolean;
     canWriteVisits?: boolean;
   }>;
   customer: EditableCustomer;
   live: boolean;
-  onContractSaved: (contract: ContractDto) => void;
+  preferredYear?: CustomerContractYear;
+  onContractSaved: (contract: ContractDto, years: readonly CustomerContractYear[]) => void;
   onCustomerSaved?: (customer: CustomerDto) => void;
   onVisitsSaved: (visits: readonly VisitDto[]) => void;
+  onTabChange?: (tab: CustomerWorkspaceTab) => void;
 }>;
 
 const fullLifecycleCapabilities: NonNullable<CustomerWorkspaceProps["capabilities"]> = {
@@ -222,11 +237,8 @@ function planErrorMessage(status: unknown): string {
   if (status === "visit_locked") {
     return "Tamamlanmış veya iptal edilmiş ziyaret değiştirilemez.";
   }
-  if (status === "visit_day_conflict") {
-    return "Bu sözleşmede aynı güne ait başka bir ziyaret kaydı var.";
-  }
   if (status === "validation_error") {
-    return "Ziyaret günleri tekrarlanamaz; tarih, saat ve süre alanlarını kontrol edin.";
+    return "Ziyaret tarihi, saat, süre ve konum alanlarını kontrol edin. Saat ve süre birlikte girilmelidir.";
   }
   return "Aylık plan kaydedilemedi. Lütfen yeniden deneyin.";
 }
@@ -280,6 +292,12 @@ function nextIsoDate(value: string): string {
 function sortedContracts(contracts: readonly ContractDto[]): ContractDto[] {
   return [...contracts].sort((left, right) =>
     left.startsOn.localeCompare(right.startsOn) || left.id.localeCompare(right.id),
+  );
+}
+
+function coveredYears(contracts: readonly ContractDto[]): CustomerContractYear[] {
+  return customerContractYears.filter((year) =>
+    contracts.some((item) => isContractValidInYear(item, year)),
   );
 }
 
@@ -456,14 +474,41 @@ export function CustomerWorkspace(props: CustomerWorkspaceProps) {
 }
 
 function CustomerWorkspaceSession({
+  activeTab,
   availableProjects = [],
   capabilities = fullLifecycleCapabilities,
   customer,
   live,
+  preferredYear,
   onContractSaved,
   onCustomerSaved,
   onVisitsSaved,
+  onTabChange,
 }: CustomerWorkspaceProps) {
+  const panelId = useId();
+  const [localTab, setLocalTab] = useState<CustomerWorkspaceTab>("general");
+  const requestedTab = activeTab ?? localTab;
+  const canReadFinance = live && capabilities.canReadReceivables;
+  const tab = !canReadFinance && (requestedTab === "statement" || requestedTab === "billing")
+    ? "general" : requestedTab;
+  const [visitedFinanceTabs, setVisitedFinanceTabs] = useState<readonly CustomerWorkspaceTab[]>([]);
+  const tabs: readonly { id: CustomerWorkspaceTab; label: string }[] = [
+    { id: "general", label: "Genel bilgiler" },
+    { id: "visits", label: "Ziyaret planı" },
+    ...(canReadFinance ? [
+      { id: "statement" as const, label: "Cari hesap" },
+      { id: "billing" as const, label: "Masraf ve mutabakat" },
+    ] : []),
+  ];
+
+  function selectTab(nextTab: CustomerWorkspaceTab) {
+    // Keep opened panels mounted so switching sections preserves unsaved forms.
+    if (tab === "statement" || tab === "billing") {
+      setVisitedFinanceTabs((current) => current.includes(tab) ? current : [...current, tab]);
+    }
+    setLocalTab(nextTab);
+    onTabChange?.(nextTab);
+  }
   const [loadState, setLoadState] = useState<LoadState>(
     live ? "loading" : "ready",
   );
@@ -561,7 +606,11 @@ function CustomerWorkspaceSession({
       })
       .then((payload) => {
         const ordered = sortedContracts(payload.contracts ?? []);
-        const selected = selectedContractFrom(ordered);
+        const current = selectedContractFrom(ordered);
+        const matching = preferredYear
+          ? ordered.filter((item) => isContractValidInYear(item, preferredYear))
+          : [];
+        const selected = selectedContractFrom(matching) ?? current;
         if (generation !== contractLoadGenerationRef.current) return;
         if (contractInteractionRef.current !== "idle") return;
         if (selected) setPlanLoadState("loading");
@@ -573,7 +622,7 @@ function CustomerWorkspaceSession({
         if (selected) {
           setDraft(contractDraft(selected));
           setSelectedMonth(monthForContract(selected));
-          onContractSavedRef.current(selected);
+          onContractSavedRef.current(current ?? selected, coveredYears(ordered));
         } else {
           setDraft(
             emptyContractDraft(defaultProjectId(customerProjectsRef.current)),
@@ -589,7 +638,7 @@ function CustomerWorkspaceSession({
       });
 
     return () => controller.abort();
-  }, [customer.id, lifecycleRevision, live]);
+  }, [customer.id, lifecycleRevision, live, preferredYear]);
 
   useEffect(() => {
     const hasCompleteCustomer =
@@ -939,7 +988,10 @@ function CustomerWorkspaceSession({
       contractInteractionRef.current = "idle";
       setIsEditingContract(false);
       setPeriodTouched(false);
-      onContractSaved(selectedContractFrom(nextContracts) ?? payload.contract);
+      onContractSaved(
+        selectedContractFrom(nextContracts) ?? payload.contract,
+        coveredYears(nextContracts),
+      );
     } catch {
       setContractSaveState("error");
       setContractError(contractErrorMessage(null));
@@ -983,9 +1035,7 @@ function CustomerWorkspaceSession({
 
     if (
       !/^\d{4}-\d{2}$/u.test(planMonth) ||
-      submittedVisits.some((visit) => visit.committedOn === "") ||
-      new Set(submittedVisits.map((visit) => visit.committedOn)).size !==
-        submittedVisits.length
+      submittedVisits.some((visit) => visit.committedOn === "")
     ) {
       setPlanSaveState("error");
       setPlanError(planErrorMessage("validation_error"));
@@ -1076,21 +1126,101 @@ function CustomerWorkspaceSession({
     }
   }
 
-  return (
-    <section className="customer-workspace" aria-labelledby="customer-workspace-title">
-      <header className="customer-workspace-heading">
-        <div>
-          <p className="section-kicker">Müşteri çalışma kaydı</p>
-          <h2 id="customer-workspace-title">{customerRecord.displayName}</h2>
-        </div>
-        <span>
-          {contracts.length > 0
-            ? `${contracts.length} çalışma dönemi`
-            : "Sözleşme bekliyor"}
-        </span>
-      </header>
+  const periodPicker = (
+    <div className="contract-period-toolbar">
+              <div className="contract-period-list" aria-label="Çalışma dönemleri">
+                {contracts.map((item) => (
+                  <button
+                    aria-pressed={!isCreatingContract && item.id === contract?.id}
+                    className={
+                      !isCreatingContract && item.id === contract?.id
+                        ? "is-selected"
+                        : undefined
+                    }
+                    key={item.id}
+                    disabled={
+                      isCreatingContract ||
+                      isEditingContract ||
+                      contractSaveState === "saving" ||
+                      planMutationPending
+                    }
+                    type="button"
+                    onClick={() => selectContract(item.id)}
+                  >
+                    <strong>
+                      {contractPeriodLabel(
+                        item,
+                        customerRecord.projects,
+                        availableProjects,
+                      )}
+                    </strong>
+                    <small>
+                      {item.status === "active"
+                        ? "Aktif"
+                        : item.status === "draft"
+                          ? "Taslak"
+                          : "Kapalı"}
+                    </small>
+                  </button>
+                ))}
+              </div>
+              <button
+                className="text-action"
+                disabled={
+                  isCreatingContract ||
+                  isEditingContract ||
+                  contractSaveState === "saving" ||
+                  planMutationPending
+                }
+                type="button"
+                onClick={() => { startNewContract(); selectTab("general"); }}
+              >
+                + Yeni dönem ekle
+              </button>
+            </div>
+  );
+  const contractMessage = loadState === "loading" ? (
+    <p className="workspace-message" role="status">Sözleşme bilgileri yükleniyor…</p>
+  ) : loadState === "error" ? (
+    <p className="entry-error" role="alert">Sözleşme bilgilerine ulaşılamadı. Sayfayı yenileyip yeniden deneyin.</p>
+  ) : null;
 
-      <div className="customer-profile-sheet">
+  return (
+    <section className={`customer-workspace ${styles.workspace}`} aria-labelledby="customer-workspace-title">
+      <div className={styles.stickyHeader}>
+        <header className="customer-workspace-heading">
+          <div>
+            <p className="section-kicker">Müşteri çalışma alanı</p>
+            <h2 id="customer-workspace-title">{customerRecord.displayName}</h2>
+          </div>
+          <span>{contracts.length > 0 ? `${contracts.length} çalışma dönemi` : "Sözleşme bekliyor"}</span>
+        </header>
+        <div className={styles.tabs} role="tablist" aria-label="Müşteri işlemleri">
+          {tabs.map((item, index) => (
+            <button
+              key={item.id}
+              id={`${panelId}-tab-${item.id}`}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              aria-controls={`${panelId}-panel-${item.id}`}
+              tabIndex={tab === item.id ? 0 : -1}
+              onClick={() => selectTab(item.id)}
+              onKeyDown={(event) => {
+                const nextIndex = event.key === "ArrowRight" ? (index + 1) % tabs.length
+                  : event.key === "ArrowLeft" ? (index - 1 + tabs.length) % tabs.length
+                  : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
+                if (nextIndex === null) return;
+                event.preventDefault();
+                selectTab(tabs[nextIndex].id);
+                document.getElementById(`${panelId}-tab-${tabs[nextIndex].id}`)?.focus();
+              }}
+            >{item.label}</button>
+          ))}
+        </div>
+      </div>
+      <div className={styles.panel} role="tabpanel" id={`${panelId}-panel-general`} aria-labelledby={`${panelId}-tab-general`} hidden={tab !== "general"} tabIndex={0}>
+        <div className="customer-profile-sheet">
         <div className="workspace-section-title">
           <span>00</span>
           <div>
@@ -1295,15 +1425,8 @@ function CustomerWorkspaceSession({
           </div>
         )}
       </div>
-
-      {loadState === "loading" ? (
-        <p className="workspace-message">Sözleşme bilgileri yükleniyor…</p>
-      ) : loadState === "error" ? (
-        <p className="entry-error" role="alert">
-          Sözleşme bilgilerine ulaşılamadı. Sayfayı yenileyip yeniden deneyin.
-        </p>
-      ) : (
-        <div className="customer-workspace-grid">
+        {tab === "general" ? contractMessage : null}
+        {loadState === "ready" ? <>{tab === "general" ? periodPicker : null}
           <div className="contract-sheet">
             <div className="workspace-section-title">
               <span>01</span>
@@ -1313,57 +1436,7 @@ function CustomerWorkspaceSession({
               </div>
             </div>
 
-            <div className="contract-period-toolbar">
-              <div className="contract-period-list" aria-label="Çalışma dönemleri">
-                {contracts.map((item) => (
-                  <button
-                    aria-pressed={!isCreatingContract && item.id === contract?.id}
-                    className={
-                      !isCreatingContract && item.id === contract?.id
-                        ? "is-selected"
-                        : undefined
-                    }
-                    key={item.id}
-                    disabled={
-                      isCreatingContract ||
-                      isEditingContract ||
-                      contractSaveState === "saving" ||
-                      planMutationPending
-                    }
-                    type="button"
-                    onClick={() => selectContract(item.id)}
-                  >
-                    <strong>
-                      {contractPeriodLabel(
-                        item,
-                        customerRecord.projects,
-                        availableProjects,
-                      )}
-                    </strong>
-                    <small>
-                      {item.status === "active"
-                        ? "Aktif"
-                        : item.status === "draft"
-                          ? "Taslak"
-                          : "Kapalı"}
-                    </small>
-                  </button>
-                ))}
-              </div>
-              <button
-                className="text-action"
-                disabled={
-                  isCreatingContract ||
-                  isEditingContract ||
-                  contractSaveState === "saving" ||
-                  planMutationPending
-                }
-                type="button"
-                onClick={startNewContract}
-              >
-                + Yeni dönem ekle
-              </button>
-            </div>
+
 
             {isCreatingContract ? (
               <p className="workspace-message">
@@ -1653,7 +1726,11 @@ function CustomerWorkspaceSession({
               ) : null}
             </form>
           </div>
-
+        </> : null}
+      </div>
+      <div className={styles.panel} role="tabpanel" id={`${panelId}-panel-visits`} aria-labelledby={`${panelId}-tab-visits`} hidden={tab !== "visits"} tabIndex={0}>
+        {tab === "visits" ? contractMessage : null}
+        {loadState === "ready" ? <>{tab === "visits" ? periodPicker : null}
           <div className="visit-sheet">
             <div className="workspace-section-title">
               <span>02</span>
@@ -1694,6 +1771,14 @@ function CustomerWorkspaceSession({
                     + Ziyaret satırı
                   </button>
                 </div>
+
+                {live ? (
+                  <div className={styles.visitActions}>
+                    <span>Müşteriye program paylaş</span>
+                    <a target="_blank" rel="noopener noreferrer" href={`/api/daily-plan/export?${new URLSearchParams({ customerId: customerRecord.id, date: `${selectedMonth}-01`, view: "month", format: "print" })}`}>Aylık ziyaret programı / PDF</a>
+                    <a href={`/api/daily-plan/export?${new URLSearchParams({ customerId: customerRecord.id, date: `${selectedMonth}-01`, view: "month", format: "ics" })}`}>Takvim dosyasını indir</a>
+                  </div>
+                ) : null}
 
                 {planLoadState === "loading" ? (
                   <p className="workspace-message">Ay planı yükleniyor…</p>
@@ -1964,8 +2049,16 @@ function CustomerWorkspaceSession({
               </form>
             )}
           </div>
+        </> : null}
+      </div>
+      {canReadFinance ? <>
+        <div className={styles.panel} role="tabpanel" id={`${panelId}-panel-statement`} aria-labelledby={`${panelId}-tab-statement`} hidden={tab !== "statement"} tabIndex={0}>
+          {tab === "statement" || visitedFinanceTabs.includes("statement") ? <CustomerStatementWorkspace customerId={customerRecord.id} customerName={customerRecord.displayName} /> : null}
         </div>
-      )}
+        <div className={styles.panel} role="tabpanel" id={`${panelId}-panel-billing`} aria-labelledby={`${panelId}-tab-billing`} hidden={tab !== "billing"} tabIndex={0}>
+          {tab === "billing" || visitedFinanceTabs.includes("billing") ? <CustomerBillingWorkspace customerId={customerRecord.id} customerName={customerRecord.displayName} /> : null}
+        </div>
+      </> : null}
     </section>
   );
 }

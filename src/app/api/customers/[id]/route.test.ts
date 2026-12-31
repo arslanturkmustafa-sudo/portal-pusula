@@ -92,3 +92,5 @@ describe("customer project update API", () => {
     );
   });
 });
+
+vi.mock("server-only", () => ({}));
