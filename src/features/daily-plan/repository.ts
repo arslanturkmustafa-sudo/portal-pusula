@@ -25,6 +25,7 @@ export type DailyAgendaItem = Readonly<{
 
 export type DailyPlanCustomerOption = Readonly<{
   code: string;
+  hasActiveContract: boolean;
   id: string;
   name: string;
 }>;
@@ -85,6 +86,7 @@ type DailyPlanCustomerRow = RowDataPacket & {
   customer_code: string;
   customer_id: string;
   customer_name: string;
+  has_active_contract: number;
 };
 
 function canonicalDate(value: string | Date): string {
@@ -177,18 +179,30 @@ function mapDailyPlanTask(row: DailyPlanTaskRow): DailyPlanTask {
 
 export async function listDailyPlanCustomerOptions(
   connection: PoolConnection,
+  businessDate: string,
 ): Promise<readonly DailyPlanCustomerOption[]> {
   const [rows] = await connection.execute<DailyPlanCustomerRow[]>(
-    `SELECT id AS customer_id,
-            display_name AS customer_name,
-            short_code AS customer_code
+    `SELECT customer.id AS customer_id,
+            customer.display_name AS customer_name,
+            customer.short_code AS customer_code,
+            EXISTS (
+              SELECT 1
+                FROM consulting_contract AS contract
+               WHERE contract.customer_id = customer.id
+                 AND contract.status = 'active'
+                 AND contract.archived_at_utc IS NULL
+                 AND contract.starts_on <= ?
+                 AND contract.ends_on >= ?
+            ) AS has_active_contract
        FROM customer
-      WHERE archived_at_utc IS NULL
-        AND BINARY status = BINARY 'active'
-      ORDER BY display_name ASC, id ASC`,
+      WHERE customer.archived_at_utc IS NULL
+        AND BINARY customer.status = BINARY 'active'
+      ORDER BY customer.display_name ASC, customer.id ASC`,
+    [businessDate, businessDate],
   );
   return rows.map((row) => ({
     code: row.customer_code,
+    hasActiveContract: row.has_active_contract === 1,
     id: row.customer_id,
     name: row.customer_name,
   }));

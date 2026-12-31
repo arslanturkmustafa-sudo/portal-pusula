@@ -15,6 +15,7 @@ import { PortalPageHeader } from "@/components/portal/portal-page-header";
 import { BypusulaPendingNotice } from "@/components/home/bypusula-pending-notice";
 import { TaskGroups, type BypusulaTaskSource } from "./task-groups";
 import actions from "./workspace-actions.module.css";
+import compact from "./task-cards.module.css";
 import { RecordLifecycleControls } from "@/components/portal/record-lifecycle-controls";
 import { redirectToPortalLogin as redirectToLogin } from "@/platform/navigation/portal-return-path";
 
@@ -30,6 +31,8 @@ type TaskDto = Readonly<{
   archiveReason?: string | null;
   archivedAtUtc?: string | null;
   assigneeEmail: string | null;
+  assigneeDisplayName?: string | null;
+  assigneeName?: string | null;
   assigneeUserAccountId: string | null;
   completedAtUtc: string | null;
   createdAtUtc: string;
@@ -71,6 +74,9 @@ type ProjectDto = Readonly<{
 }>;
 
 type TaskDraft = {
+  assignmentMode: "none" | "user" | "name";
+  assigneeUserAccountId: string;
+  assigneeName: string;
   customerId: string;
   description: string;
   dueOn: string;
@@ -127,6 +133,7 @@ const dueDateFormatter = new Intl.DateTimeFormat("tr-TR", {
 
 function emptyDraft(): TaskDraft {
   return {
+    assignmentMode: "none", assigneeUserAccountId: "", assigneeName: "",
     customerId: "",
     description: "",
     dueOn: "",
@@ -141,6 +148,9 @@ function emptyDraft(): TaskDraft {
 
 function taskDraft(task: TaskDto): TaskDraft {
   return {
+    assignmentMode: task.assigneeUserAccountId ? "user" : task.assigneeName ? "name" : "none",
+    assigneeUserAccountId: task.assigneeUserAccountId ?? "",
+    assigneeName: task.assigneeName ?? "",
     customerId: task.customerId ?? "",
     description: task.description ?? "",
     dueOn: task.dueOn ?? "",
@@ -196,9 +206,13 @@ function sortedTasks(tasks: readonly TaskDto[]): readonly TaskDto[] {
   });
 }
 
-function taskBody(draft: TaskDraft) {
+function taskBody(draft: TaskDraft, canAssign = false) {
   const description = draft.description.trim();
   return {
+    ...(canAssign ? {
+      assigneeUserAccountId: draft.assignmentMode === "user" ? draft.assigneeUserAccountId || null : null,
+      assigneeName: draft.assignmentMode === "name" ? draft.assigneeName.trim() || null : null,
+    } : {}),
     customerId: draft.customerId || null,
     description: description.length === 0 ? null : description,
     dueOn: draft.dueOn || null,
@@ -211,9 +225,11 @@ function taskBody(draft: TaskDraft) {
   };
 }
 
-function taskUpdateBody(draft: TaskDraft, task: TaskDto) {
-  const next = taskBody(draft);
+function taskUpdateBody(draft: TaskDraft, task: TaskDto, canAssign = false) {
+  const next = taskBody(draft, canAssign);
   return {
+    ...(canAssign && (next.assigneeUserAccountId !== task.assigneeUserAccountId || next.assigneeName !== (task.assigneeName ?? null))
+      ? { assigneeUserAccountId: next.assigneeUserAccountId, assigneeName: next.assigneeName } : {}),
     ...(next.customerId === task.customerId ? {} : { customerId: next.customerId }),
     ...(next.description === task.description ? {} : { description: next.description }),
     ...(next.dueOn === task.dueOn ? {} : { dueOn: next.dueOn }),
@@ -251,6 +267,7 @@ function statusClass(status: TaskStatus): string {
 }
 
 type TaskCardProps = Readonly<{
+  expanded: boolean;
   canLifecycle: boolean;
   canReadHistory: boolean;
   canWrite: boolean;
@@ -265,6 +282,7 @@ type TaskCardProps = Readonly<{
 }>;
 
 function TaskCard({
+  expanded,
   canLifecycle,
   canReadHistory,
   canWrite,
@@ -277,6 +295,7 @@ function TaskCard({
   today,
   updating,
 }: TaskCardProps) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const titleId = `task-title-${task.id}`;
   const visitLockId = `task-visit-lock-${task.id}`;
   const overdue = isOverdue(task, today);
@@ -289,9 +308,25 @@ function TaskCard({
       ref={(element) => registerCard(task.id, element)}
       tabIndex={-1}
     >
+      <details className={compact.card} open={expanded || editing || undefined}
+        onToggle={(event) => {
+          if (event.target === event.currentTarget) setDetailsOpen(event.currentTarget.open);
+        }}>
+        <summary aria-label={`${task.title} ayrıntıları`}>
+          <span className={compact.chevron} aria-hidden="true">›</span>
+          <div className={compact.summaryText}>
+            <h4 id={titleId}>{task.title}</h4>
+            <span className={compact.assignee}>Sorumlu: {task.assigneeName || task.assigneeDisplayName || task.assigneeEmail || "Atanmamış"}</span>
+            <span className={compact.summaryMeta}>
+              {task.customerName && <span>{task.customerName}</span>}
+              {task.dueOn && <time className={overdue ? "task-due-overdue" : undefined} dateTime={task.dueOn}>{dueDateLabel(task.dueOn, today)}{overdue ? " · Gecikti" : ""}</time>}
+              {task.priority !== "normal" && <span>{priorityLabels[task.priority]}</span>}
+            </span>
+          </div>
+        </summary>
+        {(expanded || editing || detailsOpen) && <div className={compact.body}>
       <div className="task-card-heading">
         <div>
-          <h4 id={titleId}>{task.title}</h4>
           {task.projectName === null ? null : (
             <p className="task-card-project">
               <span className="sr-only">Proje: </span>
@@ -409,12 +444,15 @@ function TaskCard({
           onSuccess={onLifecycleSuccess}
         />
       </div>
+        </div>}
+      </details>
     </article>
   );
 }
 
 type TasksWorkspaceProps = Readonly<{
   capabilities?: Readonly<{
+    canAssignTasks?: boolean;
     canExportReports: boolean;
     canLifecycleTasks: boolean;
     canReadAudit: boolean;
@@ -426,6 +464,7 @@ type TasksWorkspaceProps = Readonly<{
 }>;
 
 const fullTaskCapabilities: NonNullable<TasksWorkspaceProps["capabilities"]> = {
+  canAssignTasks: true,
   canExportReports: true,
   canLifecycleTasks: true,
   canReadAudit: true,
@@ -445,6 +484,10 @@ export function TasksWorkspace({
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [requestRevision, setRequestRevision] = useState(0);
   const [query, setQuery] = useState("");
+  const [expandedCards, setExpandedCards] = useState(false);
+  const [assignees, setAssignees] = useState<readonly { id: string; displayName: string; email: string }[]>([]);
+  const [assigneeLoad, setAssigneeLoad] = useState<LoadState>("loading");
+  const [assigneeRevision, setAssigneeRevision] = useState(0);
   const [dueFilter, setDueFilter] = useState<DueFilter>("all");
   const [customerFilter, setCustomerFilter] = useState("all");
   const [projectFilter, setProjectFilter] = useState("all");
@@ -464,6 +507,19 @@ export function TasksWorkspace({
   const titleInputRef = useRef<HTMLInputElement>(null);
   const taskCardRefs = useRef(new Map<string, HTMLElement>());
   const today = useMemo(() => istanbulDate(), []);
+
+  useEffect(() => {
+    if (!editorOpen || !capabilities.canAssignTasks) return;
+    let active = true;
+    fetch("/api/tasks/assignees", { cache: "no-store", credentials: "same-origin" })
+      .then(async response => {
+        if (!response.ok) throw new Error("Assignees unavailable");
+        const data = await response.json();
+        if (!Array.isArray(data.users)) throw new Error("Assignees unavailable");
+        if (active) { setAssignees(data.users); setAssigneeLoad("ready"); }
+      }).catch(() => { if (active) setAssigneeLoad("error"); });
+    return () => { active = false; };
+  }, [editorOpen, capabilities.canAssignTasks, assigneeRevision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -582,6 +638,8 @@ export function TasksWorkspace({
     if (focusTaskId === null) return;
     const card = taskCardRefs.current.get(focusTaskId);
     if (card === undefined) return;
+    const ownDetails = card.querySelector("details");
+    if (ownDetails) ownDetails.open = true;
     let disclosure = card.closest("details");
     while (disclosure) {
       disclosure.open = true;
@@ -598,6 +656,7 @@ export function TasksWorkspace({
         search.length === 0 ||
         canonicalSearch(task.title).includes(search) ||
         canonicalSearch(task.description ?? "").includes(search) ||
+        canonicalSearch(task.assigneeName ?? task.assigneeDisplayName ?? task.assigneeEmail ?? "").includes(search) ||
         canonicalSearch(task.customerName ?? "").includes(search) ||
         canonicalSearch(task.customerCode ?? "").includes(search) ||
         canonicalSearch(task.projectName ?? "").includes(search) ||
@@ -696,7 +755,11 @@ export function TasksWorkspace({
 
   async function submitTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const body = taskBody(draft);
+    const body = taskBody(draft, capabilities.canAssignTasks);
+    if (capabilities.canAssignTasks && ((draft.assignmentMode === "user" && !draft.assigneeUserAccountId) || (draft.assignmentMode === "name" && !draft.assigneeName.trim()))) {
+      setFormError("Bir sorumlu seçin veya kişinin adını yazın.");
+      return;
+    }
     if (body.title.length === 0) {
       setFormError("Görev başlığı zorunludur.");
       return;
@@ -723,7 +786,7 @@ export function TasksWorkspace({
     }
 
     const existing = editingTask;
-    const requestBody = existing === null ? body : taskUpdateBody(draft, existing);
+    const requestBody = existing === null ? body : taskUpdateBody(draft, existing, capabilities.canAssignTasks);
     if (existing !== null && Object.keys(requestBody).length === 1) {
       setAnnouncement(`${existing.title} görevinde değişiklik yok.`);
       closeEditor(false);
@@ -758,6 +821,8 @@ export function TasksWorkspace({
             ? "Ziyarete bağlı görevlerde firma, proje, vade ve durum ziyaret kaydından yönetilir."
             : payload.status === "customer_project_mismatch"
             ? "Seçilen müşteri bu projeye bağlı değil. Müşteri veya proje seçimini değiştirin."
+            : payload.status === "assignee_not_found"
+              ? "Seçilen kullanıcı artık aktif değil. Başka bir sorumlu seçin."
             : response.status === 409
               ? "Görev başka bir işlemde değişti. Sayfayı yenileyip yeniden deneyin."
             : payload.status === "validation_error"
@@ -941,11 +1006,24 @@ export function TasksWorkspace({
             </h2>
             <p>
               {editingTask?.visitLinked
-                ? "Bu görev bir ziyaret kaydından üretildi. Firma, proje, vade, tekrar ve durum ziyaret kaydınca korunur; başlık, açıklama ve öncelik düzenlenebilir."
+                ? "Bu görev bir ziyaret kaydından üretildi. Firma, proje, vade, tekrar ve durum ziyaret kaydınca korunur; başlık, açıklama, öncelik ve sorumlu düzenlenebilir."
                 : "Görevi ilgili proje dosyasına bağlayın; gerekiyorsa müşteri ve vade ekleyin."}
             </p>
           </div>
           <form onSubmit={submitTask}>
+            {capabilities.canAssignTasks && <fieldset className={compact.assignment}>
+              <legend>Görev ataması</legend>
+              <label><span>Atama şekli</span><select value={draft.assignmentMode} onChange={event => updateDraft({ assignmentMode: event.target.value as TaskDraft["assignmentMode"] })}>
+                <option value="none">Sorumlu atanmadı</option><option value="user">Kayıtlı kullanıcı seç</option><option value="name">Kişinin adını yaz</option>
+              </select></label>
+              {draft.assignmentMode === "user" && <label><span>Sorumlu kullanıcı</span><select required value={draft.assigneeUserAccountId} disabled={assigneeLoad !== "ready"} onChange={event => updateDraft({ assigneeUserAccountId: event.target.value })}>
+                <option value="">{assigneeLoad === "loading" ? "Kullanıcılar yükleniyor…" : "Kullanıcı seçin"}</option>
+                {draft.assigneeUserAccountId && !assignees.some(user => user.id === draft.assigneeUserAccountId) && <option value={draft.assigneeUserAccountId}>{editingTask?.assigneeDisplayName || editingTask?.assigneeEmail || "Mevcut sorumlu"} (mevcut atama)</option>}
+                {assignees.map(user => <option key={user.id} value={user.id}>{user.displayName} · {user.email}</option>)}
+              </select></label>}
+              {draft.assignmentMode === "name" && <label><span>Sorumlunun adı soyadı</span><input aria-label="Sorumlunun adı soyadı" aria-describedby="task-assignee-help" required maxLength={191} value={draft.assigneeName} placeholder="Örn. Ayşe Yılmaz" onChange={event => updateDraft({ assigneeName: event.target.value })} /><small id="task-assignee-help">Bu kişi için kullanıcı hesabı açılması gerekmez.</small></label>}
+              {draft.assignmentMode === "user" && assigneeLoad === "error" && <p>Kullanıcılar yüklenemedi. <button type="button" className={actions.secondary} onClick={() => { setAssigneeLoad("loading"); setAssigneeRevision(value => value + 1); }}>Yeniden dene</button></p>}
+            </fieldset>}
             <label className="task-editor-title-field">
               <span>Görev başlığı</span>
               <input
@@ -1144,10 +1222,11 @@ export function TasksWorkspace({
             <h2 id="task-board-title">Görev panosu</h2>
           </div>
           <div className="task-board-tools" aria-label="Görev araçları">
+            <button type="button" className={actions.secondary} aria-pressed={expandedCards} onClick={() => setExpandedCards(value => !value)}>{expandedCards ? "Kartları daralt" : "Kartları genişlet"}</button>
             <label className="task-search-field">
               <span className="sr-only">Görev ara</span>
               <input
-                placeholder="Görev, proje veya müşteri ara"
+                placeholder="Görev, sorumlu, proje veya müşteri ara"
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -1330,8 +1409,9 @@ export function TasksWorkspace({
                       {columnTasks.length === 0 ? (
                         <p className="task-column-empty">Bu aşamada görev yok.</p>
                       ) : (
-                        <TaskGroups tasks={columnTasks} expandMatches={query.trim().length > 0} renderTask={(task) => (
+                        <TaskGroups tasks={columnTasks} expandMatches={expandedCards || query.trim().length > 0} renderTask={(task) => (
                               <TaskCard
+                                expanded={expandedCards || query.trim().length > 0}
                                 canLifecycle={capabilities.canLifecycleTasks}
                                 canReadHistory={capabilities.canReadAudit}
                                 canWrite={capabilities.canWriteTasks}

@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -14,7 +15,6 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
 } from "@/features/finance/spending-route-support";
 import { authenticateAdminRequest } from "@/platform/auth/server-auth";
@@ -48,7 +48,7 @@ export async function POST(
       await readSpendingBody(request),
     );
     const receivable = await voidReceivable(
-      spendingDatabasePool(),
+      await getWorkspaceDatabasePool(principal),
       id,
       input,
       { actorId: spendingActorId(principal), correlationId },

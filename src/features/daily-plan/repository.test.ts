@@ -12,32 +12,56 @@ import {
 } from "@/features/daily-plan/repository";
 
 describe("daily agenda repository", () => {
-  it("lists every active, non-archived customer for period-independent filtering", async () => {
+  it("marks customers with a current contract and retains others for filtering", async () => {
+    const businessDate = "2026-09-03";
     const execute = vi.fn().mockResolvedValue([
       [
         {
           customer_code: "ATLAS",
           customer_id: "10000000-0000-4000-8000-000000000001",
           customer_name: "Atlas Makina",
+          has_active_contract: 1,
+        },
+        {
+          customer_code: "NOVA",
+          customer_id: "10000000-0000-4000-8000-000000000002",
+          customer_name: "Nova Kimya",
+          has_active_contract: 0,
         },
       ],
       [],
     ]);
 
     await expect(
-      listDailyPlanCustomerOptions({ execute } as unknown as PoolConnection),
+      listDailyPlanCustomerOptions(
+        { execute } as unknown as PoolConnection,
+        businessDate,
+      ),
     ).resolves.toEqual([
       {
         code: "ATLAS",
+        hasActiveContract: true,
         id: "10000000-0000-4000-8000-000000000001",
         name: "Atlas Makina",
       },
+      {
+        code: "NOVA",
+        hasActiveContract: false,
+        id: "10000000-0000-4000-8000-000000000002",
+        name: "Nova Kimya",
+      },
     ]);
     const [sql, parameters] = execute.mock.calls[0] as [string, unknown[]];
-    expect(sql).toContain("archived_at_utc IS NULL");
-    expect(sql).toContain("BINARY status = BINARY 'active'");
-    expect(sql).toContain("ORDER BY display_name ASC, id ASC");
-    expect(parameters).toBeUndefined();
+    expect(sql).toMatch(/WHERE (?:customer\.)?archived_at_utc IS NULL/u);
+    expect(sql).toMatch(/BINARY (?:customer\.)?status = BINARY 'active'/u);
+    expect(sql).toMatch(/ORDER BY (?:customer\.)?display_name ASC, (?:customer\.)?id ASC/u);
+    expect(sql).toMatch(/EXISTS\s*\([\s\S]+FROM consulting_contract AS contract/u);
+    expect(sql).toContain("contract.customer_id = customer.id");
+    expect(sql).toMatch(/contract\.status = (?:BINARY )?'active'/u);
+    expect(sql).toContain("contract.archived_at_utc IS NULL");
+    expect(sql).toContain("contract.starts_on <= ?");
+    expect(sql).toContain("contract.ends_on >= ?");
+    expect(parameters).toEqual([businessDate, businessDate]);
   });
 
   it("joins visits to every contract and customer inside the inclusive date range", async () => {

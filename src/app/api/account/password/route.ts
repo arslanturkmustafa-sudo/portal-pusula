@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { Buffer } from "node:buffer";
 
 import { NextRequest, NextResponse } from "next/server";
@@ -21,8 +22,6 @@ import {
 import { authenticatePrincipalRequest } from "@/platform/auth/server-auth";
 import { getAuthEnvironment } from "@/platform/config/auth-env";
 import { getAuthStorageMode } from "@/platform/config/auth-storage-mode";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 
 export const dynamic = "force-dynamic";
@@ -111,7 +110,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
   try {
     const input = passwordChangeInputSchema.parse(await readBody(request));
     const environment = getAuthEnvironment();
-    const pool = getPlatformDatabasePool(getDatabaseProbeEnvironment());
+    const pool = await getWorkspaceDatabasePool(principal);
     const context = {
       correlationId: correlationIdFromHeaders(request.headers),
     };
@@ -142,6 +141,8 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
         environment.SESSION_SECRET,
         account.id,
         account.credentialVersion,
+        Date.now(),
+        principal.workspace?.code,
       ),
       ...sessionCookieOptions(production),
     });

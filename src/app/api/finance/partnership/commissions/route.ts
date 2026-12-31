@@ -1,3 +1,5 @@
+import { partnershipPaymentErrorResponse } from "@/features/partnership-finance/route-support";
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -16,7 +18,6 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
   uniqueQuery,
 } from "@/features/finance/spending-route-support";
@@ -31,12 +32,13 @@ export const runtime = "nodejs";
 const FILTERS = new Set(["month", "projectId"]);
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  if (!(await authenticateAdminRequest(request, "finance.partnership.read"))) {
+  const principal = await authenticateAdminRequest(request, "finance.partnership.read");
+  if (!principal) {
     return spendingJson({ status: "unauthorized" }, 401);
   }
   try {
     const filters = partnershipListFilterSchema.parse(uniqueQuery(request, FILTERS));
-    return spendingJson(await listPartnershipCommissions(spendingDatabasePool(), filters));
+    return spendingJson(await listPartnershipCommissions(await getWorkspaceDatabasePool(principal), filters));
   } catch (error) {
     if (error instanceof z.ZodError) return spendingJson({ status: "validation_error" }, 400);
     return spendingJson({ status: "service_unavailable" }, 503);
@@ -51,7 +53,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const correlationId = correlationIdFromHeaders(request.headers);
   try {
     const input = createCommissionInputSchema.parse(await readSpendingBody(request));
-    const result = await createPartnershipCommission(spendingDatabasePool(), input, {
+    const result = await createPartnershipCommission(await getWorkspaceDatabasePool(principal), input, {
       actorId: spendingActorId(principal),
       correlationId,
     });
@@ -64,6 +66,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (error instanceof PartnershipFutureActualDateError) return spendingJson({ status: "future_actual_date" }, 400);
     if (error instanceof PartnershipProjectTypeError) return spendingJson({ status: "project_type_invalid" }, 409);
     if (error instanceof PartnershipIdempotencyConflictError) return spendingJson({ status: "idempotency_conflict" }, 409);
+    const paymentError = partnershipPaymentErrorResponse(error);
+    if (paymentError) return paymentError;
     const mysqlErrorCode = safeMySqlErrorCode(error);
     requestLogger(correlationId).error(
       { event: "partnership_commission.api.database_failed", mysqlErrorCode },

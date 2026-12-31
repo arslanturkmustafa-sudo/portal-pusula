@@ -58,7 +58,7 @@ describe("today overview", () => {
   it("uses only scoped tasks and does not load portfolio visits or finances", async () => {
     mocks.listTaskRecords.mockResolvedValue([{ ...openTask, archivedAtUtc: null, projectId: "allowed" }]);
     const result = await readTodayOverview({} as PoolConnection, "2026-09-13", { canReadTasks: true, canReadVisits: true, canReadFinance: true, projectIds: ["allowed"] });
-    expect(mocks.listTaskRecords).toHaveBeenCalledWith({}, ["allowed"]);
+    expect(mocks.listTaskRecords).toHaveBeenCalledWith({}, ["allowed"], undefined);
     expect(result.tasks).toHaveLength(1);
     expect(result.visits).toEqual([]);
     expect(result.financeItems).toBeUndefined();

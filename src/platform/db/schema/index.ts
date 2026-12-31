@@ -143,4 +143,11 @@ export {
   type TaxObligationRecord,
 } from "./tax-obligation";
 
+export { userCustomerAccess } from "./user-customer-access";
+export { customerBillableExpense, customerReconciliation } from "./customer-billing";
 export { userProjectAccess } from "./user-project-access";
+export { workspaceRegistry } from "./workspace-registry";
+export { salesTaxonomy, salesFirmProfile, salesContact, salesOpportunity, salesInteraction,
+  salesTemplate, salesOffer, salesOfferRevision, salesOfferEvent } from "./sales";
+export { webPushSubscription, type WebPushSubscriptionRecord } from "./web-push-subscription";
+export { financeStatementRow } from "./finance-statement-import";

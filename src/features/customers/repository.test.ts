@@ -205,7 +205,7 @@ describe("customer repository", () => {
     );
   });
 
-  it("detects contract or unfinished task usage before unlinking a project", async () => {
+  it("detects contract, task and sales history usage before unlinking a project", async () => {
     const execute = vi.fn().mockResolvedValue([[{ in_use: 1 }], []]);
 
     await expect(
@@ -217,9 +217,13 @@ describe("customer repository", () => {
     ).resolves.toBe(true);
     expect(execute).toHaveBeenCalledWith(
       expect.stringMatching(
-        /consulting_contract[\s\S]*work_task_project[\s\S]*task\.status NOT IN \('done', 'cancelled'\)/u,
+        /consulting_contract[\s\S]*work_task_project[\s\S]*sales_opportunity[\s\S]*sales_interaction/u,
       ),
       [
+        customerBase.id,
+        "20000000-0000-4000-8000-000000000001",
+        customerBase.id,
+        "20000000-0000-4000-8000-000000000001",
         customerBase.id,
         "20000000-0000-4000-8000-000000000001",
         customerBase.id,

@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -15,7 +16,6 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
   uniqueQuery,
 } from "@/features/finance/spending-route-support";
@@ -31,14 +31,15 @@ export const runtime = "nodejs";
 const FILTERS = new Set(["periodMonth"]);
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  if (!(await authenticateAdminRequest(request, "finance.taxes.read"))) {
+  const principal = await authenticateAdminRequest(request, "finance.taxes.read");
+  if (!principal) {
     return spendingJson({ status: "unauthorized" }, 401);
   }
   const correlationId = correlationIdFromHeaders(request.headers);
   try {
     const filters = taxListFilterSchema.parse(uniqueQuery(request, FILTERS));
     return spendingJson(
-      await listTaxesOverview(spendingDatabasePool(), filters),
+      await listTaxesOverview(await getWorkspaceDatabasePool(principal), filters),
     );
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const input = createTaxObligationInputSchema.parse(
       await readSpendingBody(request),
     );
-    const result = await createTaxObligation(spendingDatabasePool(), input, {
+    const result = await createTaxObligation(await getWorkspaceDatabasePool(principal), input, {
       actorId: spendingActorId(principal),
       correlationId,
     });

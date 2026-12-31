@@ -141,26 +141,45 @@ describe("monthly visit validation", () => {
     ).toBe(false);
   });
 
-  it("rejects duplicate days and half-filled internal plans", () => {
-    expect(
-      monthlyVisitPlanInputSchema.safeParse({
+  it("accepts multiple visits on the same day at different locations or times", () => {
+    const result = monthlyVisitPlanInputSchema.parse({
         visits: [
           {
             committedOn: "2026-09-03",
             internalDurationMinutes: null,
             internalStartTime: null,
-            locationLabel: null,
+            locationLabel: "Fabrika A",
           },
           {
             committedOn: "2026-09-03",
             internalDurationMinutes: null,
             internalStartTime: null,
-            locationLabel: null,
+            locationLabel: "Fabrika B",
+          },
+          {
+            committedOn: "2026-09-03",
+            internalDurationMinutes: 60,
+            internalStartTime: "09:00",
+            locationLabel: "Fabrika A",
+          },
+          {
+            committedOn: "2026-09-03",
+            internalDurationMinutes: 60,
+            internalStartTime: "14:00",
+            locationLabel: "Fabrika A",
           },
         ],
-      }).success,
-    ).toBe(false);
+    });
+    expect(result.visits).toHaveLength(4);
+  });
 
+  it("accepts more than 31 visits per month and retains a bounded plan size", () => {
+    const visit = { committedOn: "2026-09-03" };
+    expect(monthlyVisitPlanInputSchema.parse({ visits: Array(62).fill(visit) }).visits).toHaveLength(62);
+    expect(monthlyVisitPlanInputSchema.safeParse({ visits: Array(201).fill(visit) }).success).toBe(false);
+  });
+
+  it("rejects half-filled internal plans", () => {
     expect(
       monthlyVisitPlanInputSchema.safeParse({
         visits: [

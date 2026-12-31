@@ -324,15 +324,23 @@ export async function listReceivableRecords(
   startOn: string,
   nextStartOn: string,
   projectId?: string,
+  customerId?: string,
 ): Promise<FinanceReceivableSnapshot> {
-  const collectionProjectFilter =
-    projectId === undefined ? "" : "\n            AND collected_r.project_id = ?";
-  const receivableProjectFilter =
-    projectId === undefined ? "" : "\n      WHERE r.project_id = ?";
-  const parameters =
-    projectId === undefined
-      ? [startOn, nextStartOn]
-      : [startOn, nextStartOn, projectId, projectId];
+  const conditions: string[] = [];
+  const scopeParameters: string[] = [];
+  if (projectId !== undefined) {
+    conditions.push("project_id = ?");
+    scopeParameters.push(projectId);
+  }
+  if (customerId !== undefined) {
+    conditions.push("customer_id = ?");
+    scopeParameters.push(customerId);
+  }
+  const collectionProjectFilter = conditions.map((condition) => ` AND collected_r.${condition}`).join("");
+  const receivableProjectFilter = conditions.length === 0
+    ? ""
+    : `WHERE ${conditions.map((condition) => `r.${condition}`).join(" AND ")}`;
+  const parameters = [startOn, nextStartOn, ...scopeParameters, ...scopeParameters];
   const [rows] = await connection.execute<ReceivableSnapshotRow[]>(
     `SELECT ${RECEIVABLE_COLUMNS},
             month_collection.collected_in_range_amount
@@ -378,8 +386,19 @@ export async function findReceivableForUpdate(
 export async function listReceivableCollectionMovements(
   connection: PoolConnection,
   projectId?: string,
+  customerId?: string,
 ): Promise<readonly ReceivableCollectionMovement[]> {
-  const projectFilter = projectId === undefined ? "" : "\n      WHERE r.project_id = ?";
+  const conditions: string[] = [];
+  const parameters: string[] = [];
+  if (projectId !== undefined) {
+    conditions.push("r.project_id = ?");
+    parameters.push(projectId);
+  }
+  if (customerId !== undefined) {
+    conditions.push("r.customer_id = ?");
+    parameters.push(customerId);
+  }
+  const projectFilter = conditions.length === 0 ? "" : ` WHERE ${conditions.join(" AND ")}`;
   const [rows] = await connection.execute<CollectionMovementRow[]>(
     `SELECT rc.id, rc.receivable_id, rc.amount, rc.collected_on,
             rc.entry_type, rc.reversal_of_id, rc.finance_transaction_id,
@@ -401,7 +420,7 @@ export async function listReceivableCollectionMovements(
          ON fa.id = COALESCE(ft.target_account_id, ft.source_account_id)
        JOIN receivable r ON r.id = rc.receivable_id${projectFilter}
       ORDER BY rc.collected_on ASC, rc.created_at_utc ASC, rc.id ASC`,
-    projectId === undefined ? [] : [projectId],
+    parameters,
   );
   return rows.map(mapCollectionMovement);
 }
@@ -418,7 +437,8 @@ export async function findGeneratedReceivableForUpdate(
        LEFT JOIN project p ON p.id = r.project_id
       WHERE r.contract_id = ?
         AND r.source_type = 'contract_month'
-        AND r.period_month = ?
+        AND r.active_period_month = ?
+        AND r.record_state = 'active'
       FOR UPDATE`,
     [contractId, periodMonth],
   );

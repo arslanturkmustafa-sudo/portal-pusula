@@ -104,6 +104,22 @@ const projection = {
 };
 
 describe("task service", () => {
+  it("creates an external assignment without defaulting to the actor", async () => {
+    await createTask({} as Pool, { title: "Görev", assigneeName: "Ayşe Yılmaz" }, context);
+    expect(mocks.insertTaskRecord).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ assigneeName: "Ayşe Yılmaz", assigneeUserAccountId: null }));
+  });
+
+  it("switches between user, external name and unassigned, preserving names on unrelated edits", async () => {
+    await updateTask({} as Pool, taskId, { version: 4, assigneeName: "Ayşe Yılmaz" }, context);
+    expect(mocks.updateTaskRecord).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ assigneeName: "Ayşe Yılmaz", assigneeUserAccountId: null }), 4);
+    mocks.findTaskStateForUpdate.mockResolvedValue({ ...before, assigneeName: "Ayşe Yılmaz", assigneeUserAccountId: null });
+    await updateTask({} as Pool, taskId, { version: 4, title: "Yeni başlık" }, context);
+    expect(mocks.updateTaskRecord).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ assigneeName: "Ayşe Yılmaz", assigneeUserAccountId: null }), 4);
+    await updateTask({} as Pool, taskId, { version: 4, assigneeUserAccountId: accountId }, context);
+    expect(mocks.updateTaskRecord).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ assigneeName: null, assigneeUserAccountId: accountId }), 4);
+    await updateTask({} as Pool, taskId, { version: 4, assigneeName: null, assigneeUserAccountId: null }, context);
+    expect(mocks.updateTaskRecord).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ assigneeName: null, assigneeUserAccountId: null }), 4);
+  });
   it("blocks access to an unassigned project before any update", async () => {
     mocks.findTaskStateForUpdate.mockResolvedValueOnce({ ...before, projectId: "40000000-0000-4000-8000-000000000002" });
     await expect(updateTask({} as Pool, taskId, { version: 4, title: "Changed" }, { ...context, projectIds: ["40000000-0000-4000-8000-000000000001"] })).rejects.toThrow("Project access denied");

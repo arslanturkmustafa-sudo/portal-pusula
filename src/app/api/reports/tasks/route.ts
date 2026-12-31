@@ -1,3 +1,5 @@
+import { customerScope } from "@/platform/auth/customer-access";
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { projectScope } from "@/platform/auth/project-access";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -10,8 +12,6 @@ import {
 } from "@/features/task-reports";
 import { hasPermission } from "@/platform/auth/permissions";
 import { authenticatePrincipalRequest } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import {
   CORRELATION_ID_HEADER,
   correlationIdFromHeaders,
@@ -59,10 +59,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   try {
     const report = await getCustomerTaskReport(
-      getPlatformDatabasePool(getDatabaseProbeEnvironment()),
+      await getWorkspaceDatabasePool(principal),
       strictFilter(request),
       undefined,
       projectScope(principal),
+      customerScope(principal),
     );
     return json({ report }, 200, correlationId);
   } catch (error) {

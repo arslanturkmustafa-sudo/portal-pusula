@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -20,7 +21,6 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
 } from "@/features/finance/spending-route-support";
 import { hasPermission } from "@/platform/auth/permissions";
@@ -52,7 +52,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
       await readSpendingBody(request),
     );
     return spendingJson(
-      await bulkPayCardInstallments(spendingDatabasePool(), input, {
+      await bulkPayCardInstallments(await getWorkspaceDatabasePool(principal), input, {
         actorId: spendingActorId(principal),
         canMutateAccountLedger: true,
         correlationId,

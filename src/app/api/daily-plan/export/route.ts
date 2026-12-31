@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -11,8 +12,6 @@ import {
   getDailyAgenda,
 } from "@/features/daily-plan";
 import { authenticateAdminRequest } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import { requestLogger } from "@/platform/logging/logger";
 
@@ -65,7 +64,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const input = dailyPlanExportQuerySchema.parse(Object.fromEntries(entries));
     const agenda = scopeDailyAgendaForCustomerExport(
       await getDailyAgenda(
-        getPlatformDatabasePool(getDatabaseProbeEnvironment()),
+        await getWorkspaceDatabasePool(principal),
         input.date,
         input.view,
         false,

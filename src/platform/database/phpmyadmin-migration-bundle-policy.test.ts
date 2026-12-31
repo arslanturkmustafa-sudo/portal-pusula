@@ -117,8 +117,8 @@ describe.sequential("clean-only phpMyAdmin migration bundle policy", () => {
     expect(second.summary).toEqual(first.summary);
     expect(second.sql).toBe(first.sql);
     expect(second.manifestText).toBe(first.manifestText);
-    expect(first.summary.migrationCount).toBe(28);
-    expect(first.summary.statementCount).toBe(261);
+    expect(first.summary.migrationCount).toBe(38);
+    expect(first.summary.statementCount).toBe(314);
     expect(first.summary.sqlBytes).toBe(Buffer.byteLength(first.sql));
     expect(first.summary.sqlSha256).toBe(
       createHash("sha256").update(first.sql).digest("hex"),
@@ -176,11 +176,14 @@ describe.sequential("clean-only phpMyAdmin migration bundle policy", () => {
       "credit_card_installment_payment",
       "cron_dispatch_gate",
       "customer",
+      "customer_billable_expense",
       "customer_project",
+      "customer_reconciliation",
       "expense",
       "expense_category",
       "finance_account",
       "finance_ledger_entry",
+      "finance_statement_row",
       "finance_transaction",
       "job_run",
       "login_attempt_throttle",
@@ -193,15 +196,27 @@ describe.sequential("clean-only phpMyAdmin migration bundle policy", () => {
       "receivable",
       "receivable_collection",
       "recurring_expense",
+      "sales_contact",
+      "sales_firm_profile",
+      "sales_interaction",
+      "sales_offer",
+      "sales_offer_event",
+      "sales_offer_revision",
+      "sales_opportunity",
+      "sales_taxonomy",
+      "sales_template",
       "scheduled_job",
       "tax_obligation",
       "user_account",
+      "user_customer_access",
       "user_notification_setting",
       "user_permission",
       "user_project_access",
+      "web_push_subscription",
       "work_task",
       "work_task_project",
       "work_task_visit",
+      "workspace_registry",
     ]);
     expect(manifest.schema.tables.scheduled_job).toContain("lease_token");
     expect(manifest.schema.tables.consulting_contract).toContain("project_id");
@@ -293,6 +308,17 @@ describe.sequential("clean-only phpMyAdmin migration bundle policy", () => {
       "blocked_until_utc",
       "updated_at_utc",
     ]);
+    expect(manifest.schema.tables.web_push_subscription).toEqual([
+      "id", "endpoint_hash", "workspace_code", "user_account_id", "credential_version",
+      "endpoint", "p256dh", "auth", "vapid_key_id", "label", "status", "expiration_at_utc",
+      "last_accepted_at_utc", "last_error_code", "last_test_at_utc", "created_at_utc", "updated_at_utc",
+    ]);
+    for (const name of ["chk_web_push_identity", "chk_web_push_state", "chk_web_push_keys", "chk_web_push_timeline"]) {
+      expect(manifest.schema.checks).toContainEqual({ name, tableName: "web_push_subscription" });
+    }
+    for (const name of ["uq_web_push_endpoint_hash", "idx_web_push_recipient"]) {
+      expect(manifest.schema.indexes).toContainEqual({ name, tableName: "web_push_subscription" });
+    }
     expect(manifest.schema.checks).toContainEqual({
       name: "chk_scheduled_job_lease_shape",
       tableName: "scheduled_job",
@@ -379,12 +405,20 @@ describe.sequential("clean-only phpMyAdmin migration bundle policy", () => {
         tableName: "credit_card_installment",
       },
       {
+        name: "fk_customer_billable_expense_customer",
+        tableName: "customer_billable_expense",
+      },
+      {
         name: "fk_customer_project_customer",
         tableName: "customer_project",
       },
       {
         name: "fk_customer_project_project",
         tableName: "customer_project",
+      },
+      {
+        name: "fk_customer_reconciliation_customer",
+        tableName: "customer_reconciliation",
       },
       {
         name: "fk_customer_archived_by",
@@ -419,6 +453,14 @@ describe.sequential("clean-only phpMyAdmin migration bundle policy", () => {
         tableName: "finance_ledger_entry",
       },
       {
+        name: "fk_finance_statement_row_bank",
+        tableName: "finance_statement_row",
+      },
+      {
+        name: "fk_finance_statement_row_card",
+        tableName: "finance_statement_row",
+      },
+      {
         name: "fk_finance_transaction_reversal",
         tableName: "finance_transaction",
       },
@@ -438,6 +480,7 @@ describe.sequential("clean-only phpMyAdmin migration bundle policy", () => {
         name: "fk_monthly_visit_contract",
         tableName: "monthly_visit_commitment",
       },
+      { name: "fk_partnership_commission_finance_transaction", tableName: "partnership_commission" },
       {
         name: "fk_partnership_commission_project",
         tableName: "partnership_commission",
@@ -450,6 +493,7 @@ describe.sequential("clean-only phpMyAdmin migration bundle policy", () => {
         name: "fk_partnership_contribution_receipt_reversal",
         tableName: "partnership_contribution_receipt",
       },
+      { name: "fk_partnership_receipt_finance_transaction", tableName: "partnership_contribution_receipt" },
       {
         name: "fk_partnership_contribution_project",
         tableName: "partnership_contribution",
@@ -498,6 +542,19 @@ describe.sequential("clean-only phpMyAdmin migration bundle policy", () => {
         name: "fk_recurring_expense_source_account",
         tableName: "recurring_expense",
       },
+      {
+        name: "fk_sales_contact_customer", tableName: "sales_contact",
+      },
+      { name: "fk_sales_profile_customer", tableName: "sales_firm_profile" },
+      { name: "fk_sales_interaction_binding", tableName: "sales_interaction" },
+      { name: "fk_sales_interaction_contact", tableName: "sales_interaction" },
+      { name: "fk_sales_interaction_opportunity", tableName: "sales_interaction" },
+      { name: "fk_sales_event_revision", tableName: "sales_offer_event" },
+      { name: "fk_sales_revision_offer", tableName: "sales_offer_revision" },
+      { name: "fk_sales_offer_opportunity", tableName: "sales_offer" },
+      { name: "fk_sales_opportunity_binding", tableName: "sales_opportunity" },
+      { name: "fk_sales_opportunity_task", tableName: "sales_opportunity" },
+      { name: "fk_user_customer_access_account", tableName: "user_customer_access" },
       {
         name: "fk_user_notification_setting_account",
         tableName: "user_notification_setting",
@@ -634,8 +691,14 @@ describe.sequential("clean-only phpMyAdmin migration bundle policy", () => {
     expect(manifest.schema.jsonChecks).toEqual([
       { columnName: "after_summary", tableName: "audit_event" },
       { columnName: "before_summary", tableName: "audit_event" },
+      { columnName: "snapshot", tableName: "customer_reconciliation" },
       { columnName: "payload", tableName: "outbox_event" },
+      { columnName: "activities", tableName: "sales_firm_profile" },
+      { columnName: "tags", tableName: "sales_firm_profile" },
+      { columnName: "snapshot", tableName: "sales_offer_revision" },
+      { columnName: "content", tableName: "sales_template" },
       { columnName: "payload", tableName: "scheduled_job" },
+      { columnName: "customer_ids", tableName: "user_customer_access" },
       { columnName: "project_ids", tableName: "user_project_access" },
     ]);
     expect(
@@ -799,10 +862,20 @@ describe.sequential("clean-only phpMyAdmin migration bundle policy", () => {
       {"createdAt":1789627118684,"hash":"2cf03ae65abab3cf3e252f9a35c7c621be792ef303cf9e40e05884612e906b26","sqlFileName":"0025_bypusula_transfer.sql","statementCount":6},
       {"createdAt":1789630919032,"hash":"2394c412b8ec299ba00b08dd24e6c1f22783e97335de9293eecb2c5bd25ec732","sqlFileName":"0026_bypusula_auto_sync.sql","statementCount":6},
       {"createdAt":1789660459291,"hash":"0dca41b69fa1663065e4068e83a22897ff41cb98bfc84f93abd3225d7d1786ce","sqlFileName":"0027_user_project_access.sql","statementCount":2},
+      {"createdAt":1789992516089,"hash":"4f00a6971af0f9c62f60ae94ba850abaed1fd00ff909064711417c8e3a993385","sqlFileName":"0028_workspace_registry.sql","statementCount":1},
+      {"createdAt":1790079957812,"hash":"8c4a6f79496fb34e1d9e5a734a315a18d611cc0bb0bb1723dbf1f2fbb4c155f4","sqlFileName":"0029_partnership_payment_accounts.sql","statementCount":8},
+      {"createdAt":1790146297399,"hash":"3c01da82e03f0ff10c2dd1724da34fadb414470c3463ed80a0d10c5fc94ad663","sqlFileName":"0030_task_assignee_name.sql","statementCount":2},
+      {"createdAt":1790150245794,"hash":"172af6c60259bf3539a7f9090b448cf95ddfdf6d70046109c58d14e5f3140052","sqlFileName":"0031_user_customer_access.sql","statementCount":2},
+      {"createdAt":1791202700598,"hash":"b72ddcdc6a34289e7b6adadbb9d334d34bbcb2368883142ebef3de573f0790b4","sqlFileName":"0032_customer_billing.sql","statementCount":6},
+      {"createdAt":1791454522004,"hash":"b7a2a68f7f5200b81f256e6411e85f4d1c6ee8fa06ef772298b7d9ba566c4eb4","sqlFileName":"0033_receivable_regeneration.sql","statementCount":3},
+      {"createdAt":1792071507462,"hash":"132161c612f63dc0475a963487c2a13b04fd9db0d80b98c337a55b71021e75a7","sqlFileName":"0034_multiple_daily_visits.sql","statementCount":1},
+      {"createdAt":1792077754108,"hash":"2791f0471052cfbdef502c2e3620eb4aa8db956031928c8b1ce33a8595fde115","sqlFileName":"0035_sales_pipeline.sql","statementCount":23},
+      {"createdAt":1794636088680,"hash":"98b97c011a5420b4eafe1c2c49a20727022c9226ace62b204c2f436eda438f45","sqlFileName":"0036_web_push_subscriptions.sql","statementCount":2},
+      { createdAt: 1796127351231, hash: "428804555aed36535853b2a6c8614fe78abdd0a9c8c8043d8ae7fdfd6bc814df", sqlFileName: "0037_finance_statement_rows.sql", statementCount: 5 },
     ]);
     expect(
       manifest.migrations.flatMap((migration) => migration.statementHashes),
-    ).toHaveLength(261);
+    ).toHaveLength(314);
     expect(
       manifest.migrations
         .flatMap((migration) => migration.statementHashes)

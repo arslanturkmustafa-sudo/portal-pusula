@@ -73,7 +73,7 @@ describe("expense collection API", () => {
     expect(mocks.list).not.toHaveBeenCalled();
   });
 
-  it("creates an expense with its authenticated actor", async () => {
+  it("creates an expense with its authenticated actor without triggering email delivery", async () => {
     const response = await POST(
       new NextRequest("https://portal.example/api/finance/expenses", {
         body: JSON.stringify({ description: "Kira" }),
@@ -87,6 +87,8 @@ describe("expense collection API", () => {
       { description: "Kira", sourceAccountId: null },
       expect.objectContaining({ actorId: "10000000-0000-4000-8000-000000000001" }),
     );
-    expect(mocks.scheduleEmailDispatch).toHaveBeenCalledOnce();
+    expect(mocks.create.mock.calls[0]?.[2]).not.toHaveProperty("emailNotificationsEnabled");
+    expect(mocks.notificationsEnabled).not.toHaveBeenCalled();
+    expect(mocks.scheduleEmailDispatch).not.toHaveBeenCalled();
   });
 });

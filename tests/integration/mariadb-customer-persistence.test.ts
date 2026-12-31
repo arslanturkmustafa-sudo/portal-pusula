@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { createCustomerContract } from "../../src/features/contracts/service";
 import {
   createCustomer,
   listCustomers,
@@ -52,6 +53,70 @@ describe.skipIf(!enabled)("MariaDB customer persistence", () => {
 
   afterAll(async () => {
     await pool?.end();
+  });
+
+  it("lists each active contract year once including both year boundaries", async () => {
+    const context = { correlationId: randomUUID() };
+    const project = await createProject(pool, {
+      displayName: "Sözleşme yılları",
+      projectType: "consulting",
+      shortCode: `YIL_${randomUUID().slice(0, 8)}`,
+    }, context);
+    async function addCustomer(name: string) {
+      return createCustomer(pool, {
+        contactNote: null,
+        displayName: name,
+        email: null,
+        phone: null,
+        projectIds: [project.id],
+        shortCode: `FIRMA_${randomUUID().slice(0, 8)}`,
+        status: "active",
+      }, context);
+    }
+    const previous = await addCustomer("Yalnız 2026");
+    const next = await addCustomer("Yalnız 2027");
+    const both = await addCustomer("Yıl geçişi");
+    const none = await addCustomer("Sözleşmesiz");
+    for (const [customer, status, startsOn, endsOn] of [
+      [previous, "active", "2026-12-31", "2026-12-31"],
+      [previous, "draft", "2027-01-01", "2027-12-31"],
+      [next, "closed", "2026-01-01", "2026-12-31"],
+      [next, "active", "2027-12-31", "2027-12-31"],
+      [both, "active", "2026-01-01", "2026-06-30"],
+      [both, "active", "2026-12-31", "2027-01-01"],
+    ] as const) {
+      await createCustomerContract(pool, customer.id, {
+        endsOn, startsOn, status,
+        internalNote: null,
+        monthlyFeeAmount: "1000",
+        paymentDay: 5,
+        projectId: project.id,
+        vatMode: "exempt",
+        vatRate: "0",
+      }, context);
+    }
+
+    const customers = await listCustomers(
+      pool,
+      {
+        relationship: "customer",
+        includeBilling: true,
+        includeContractYears: true,
+        includeVisits: true,
+      },
+      new Date("2026-07-01T09:00:00Z"),
+    );
+    for (const [customer, years] of [
+      [previous, ["2026"]],
+      [next, ["2027"]],
+      [both, ["2026", "2027"]],
+      [none, []],
+    ] as const) {
+      const matches = customers.filter((row) => row.id === customer.id);
+      expect(matches).toHaveLength(1);
+      expect(matches[0].projects).toHaveLength(1);
+      expect(matches[0].overview.contractYears).toEqual(years);
+    }
   });
 
   it("creates, reads, updates and audits a Turkish customer record", async () => {

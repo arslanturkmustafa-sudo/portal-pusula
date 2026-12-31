@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 const mocks = vi.hoisted(() => ({
+  findPartnershipByTransaction: vi.fn(),
   appendAuditEvent: vi.fn(),
   findAccountBalance: vi.fn(),
   findAccountByOperation: vi.fn(),
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/features/finance/account-repository", () => ({
+  findPartnershipByFinanceTransactionForUpdate: mocks.findPartnershipByTransaction,
   findFinanceAccountBalanceRecord: mocks.findAccountBalance,
   findFinanceAccountByOperationKeyForUpdate: mocks.findAccountByOperation,
   findFinanceAccountForUpdate: mocks.findAccountForUpdate,
@@ -97,6 +99,7 @@ const cash = account(cashId, "cash", "50.0000");
 describe("finance account service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.findPartnershipByTransaction.mockResolvedValue(null);
     mocks.findTransactionByOperation.mockResolvedValue(null);
     mocks.findCardInstallmentByTransaction.mockResolvedValue(null);
     mocks.findExpenseByTransaction.mockResolvedValue(null);
@@ -294,6 +297,7 @@ describe("finance account service", () => {
   });
 
   it.each([
+    ["partnership", mocks.findPartnershipByTransaction],
     ["expense", mocks.findExpenseByTransaction],
     ["collection", mocks.findReceivableCollectionByTransaction],
     ["card installment", mocks.findCardInstallmentByTransaction],

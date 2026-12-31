@@ -96,7 +96,7 @@ describe("task collection API", () => {
   it("passes the authenticated scope to the list service, including empty scope", async () => {
     mocks.authenticatePrincipalRequest.mockResolvedValueOnce({ ...principal, role: "member", permissions: ["tasks.read"], projectIds: [] });
     expect((await GET(new NextRequest("https://portal.example.test/api/tasks"))).status).toBe(200);
-    expect(mocks.listTasks).toHaveBeenCalledWith({}, []);
+    expect(mocks.listTasks).toHaveBeenCalledWith({}, [], null);
   });
   beforeEach(() => {
     vi.clearAllMocks();
@@ -128,6 +128,7 @@ describe("task collection API", () => {
       {
         actorId: accountId,
         projectIds: null,
+      customerIds: null,
         correlationId: "22222222-2222-4222-8222-222222222222",
       },
     );

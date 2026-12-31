@@ -71,7 +71,7 @@ test("caches only the safe static allowlist and uses a neutral offline fallback"
 
   expect(cacheAudit).toEqual([
     {
-      name: "portal-pusula-static-v1",
+      name: "portal-pusula-static-v2",
       paths: [...expectedCacheEntries].sort(),
     },
   ]);
@@ -87,7 +87,7 @@ test("caches only the safe static allowlist and uses a neutral offline fallback"
 
   await context.setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
-  await expect(page.getByRole("status")).toContainText(
+  await expect(page.getByRole("status").filter({ hasText: /güncel veriler gösterilemiyor/i })).toContainText(
     /güncel veriler gösterilemiyor/i,
   );
 

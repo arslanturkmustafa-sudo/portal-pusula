@@ -1,3 +1,5 @@
+import { customerScope } from "@/platform/auth/customer-access";
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { projectScope, ProjectAccessDeniedError } from "@/platform/auth/project-access";
 import { Buffer } from "node:buffer";
 
@@ -18,8 +20,6 @@ import {
   type AuthenticatedPrincipal,
 } from "@/platform/auth/server-auth";
 import { hasPermission } from "@/platform/auth/permissions";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import { requestLogger } from "@/platform/logging/logger";
 import { safeMySqlErrorCode } from "@/platform/logging/mysql-error-code";
@@ -36,10 +36,6 @@ function json(body: unknown, status = 200): NextResponse {
     "private, no-store, max-age=0, must-revalidate",
   );
   return response;
-}
-
-function databasePool() {
-  return getPlatformDatabasePool(getDatabaseProbeEnvironment());
 }
 
 function sameOrigin(request: NextRequest): boolean {
@@ -106,7 +102,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    return json({ tasks: await listTasks(databasePool(), projectScope(principal)) });
+    return json({ tasks: await listTasks(await getWorkspaceDatabasePool(principal), projectScope(principal), customerScope(principal)) });
   } catch {
     return json({ status: "service_unavailable" }, 503);
   }
@@ -127,14 +123,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const input = createTaskInputSchema.parse(await readBody(request));
     if (
-      Object.prototype.hasOwnProperty.call(input, "assigneeUserAccountId") &&
+      (Object.prototype.hasOwnProperty.call(input, "assigneeUserAccountId") || Object.prototype.hasOwnProperty.call(input, "assigneeName")) &&
       !hasPermission(principal, "tasks.assign")
     ) {
       return json({ status: "forbidden" }, 403);
     }
-    const task = await createTask(databasePool(), input, {
+    const task = await createTask(await getWorkspaceDatabasePool(principal), input, {
       actorId: actorId(principal),
-      projectIds: projectScope(principal),
+      customerIds: customerScope(principal), projectIds: projectScope(principal),
       correlationId,
     });
     return json({ task }, 201);

@@ -1,0 +1,5 @@
+.toolbar { flex-wrap: wrap; }
+.toolbar label { flex: 1 1 220px; min-width: 0; }
+.toolbar > span { flex: 1 1 240px; }
+.voidedRecords { margin-top: 20px; }
+.voidedRecords p { margin: 12px 0; color: var(--ink-muted); }

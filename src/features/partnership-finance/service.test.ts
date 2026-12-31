@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 const mocks = vi.hoisted(() => ({
+  createPayment: vi.fn(),
+  reversePayment: vi.fn(),
   appendAuditEvent: vi.fn(),
   findCommissionByOperationKeyForUpdate: vi.fn(),
   findCommissionForUpdate: vi.fn(),
@@ -27,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   updateContributionRecord: vi.fn(),
 }));
 
+vi.mock("@/features/finance/account-service", () => ({ createFinanceTransactionInConnection: mocks.createPayment, reverseFinanceTransactionInConnection: mocks.reversePayment }));
 vi.mock("@/features/projects/repository", () => ({
   findProjectForUpdate: mocks.findProjectForUpdate,
 }));
@@ -84,6 +87,9 @@ const context = {
 };
 
 const baseCommission = {
+  financeTransactionId: null,
+  paymentAccountId: null,
+  paymentAccountName: null,
   agencyCollectedOn: null,
   clientOperationKey: operationKey,
   closedOn: "2026-09-03",
@@ -108,6 +114,8 @@ const baseCommission = {
 describe("partnership finance service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.createPayment.mockImplementation(async (_connection, input) => ({ transaction: { id: "80000000-0000-4000-8000-000000000001", targetAccount: { id: input.targetAccountId, name: "Merkez kasa" } } }));
+    mocks.reversePayment.mockResolvedValue({ transaction: { id: "80000000-0000-4000-8000-000000000002" } });
     mocks.findProjectForUpdate.mockResolvedValue({
       displayName: "7 Emlak Ajansı",
       projectType: "partnership",
@@ -333,6 +341,7 @@ describe("partnership finance service", () => {
     });
 
     const result = await createPartnershipContributionReceipt({} as Pool, commissionId, {
+      paymentAccountId: "10000000-0000-4000-8000-000000000001",
       amount: "3000",
       clientOperationKey: "50000000-0000-4000-8000-000000000001",
       note: null,
@@ -358,6 +367,7 @@ describe("partnership finance service", () => {
       status: "partial",
     });
     await expect(createPartnershipContributionReceipt({} as Pool, commissionId, {
+      paymentAccountId: "10000000-0000-4000-8000-000000000001",
       amount: "1001",
       clientOperationKey: "50000000-0000-4000-8000-000000000001",
       receivedOn: "2026-09-16",
@@ -367,6 +377,9 @@ describe("partnership finance service", () => {
 
   it("returns an identical receipt retry without incrementing the aggregate twice", async () => {
     const receipt = {
+      financeTransactionId: "80000000-0000-4000-8000-000000000001",
+      paymentAccountId: "10000000-0000-4000-8000-000000000001",
+      paymentAccountName: "Merkez kasa",
       amount: "3000.0000",
       clientOperationKey: "50000000-0000-4000-8000-000000000001",
       contributionId: commissionId,
@@ -386,6 +399,7 @@ describe("partnership finance service", () => {
     });
 
     const result = await createPartnershipContributionReceipt({} as Pool, commissionId, {
+      paymentAccountId: "10000000-0000-4000-8000-000000000001",
       amount: "3000",
       clientOperationKey: receipt.clientOperationKey,
       note: null,
@@ -400,6 +414,7 @@ describe("partnership finance service", () => {
 
   it("rejects a future contribution receipt date", async () => {
     await expect(createPartnershipContributionReceipt({} as Pool, commissionId, {
+      paymentAccountId: "10000000-0000-4000-8000-000000000001",
       amount: "1000",
       clientOperationKey: "50000000-0000-4000-8000-000000000001",
       receivedOn: "2026-10-01",
@@ -409,6 +424,9 @@ describe("partnership finance service", () => {
 
   it("reverses a contribution receipt once and restores exact Decimal aggregates", async () => {
     const original = {
+      financeTransactionId: "80000000-0000-4000-8000-000000000001",
+      paymentAccountId: "10000000-0000-4000-8000-000000000001",
+      paymentAccountName: "Merkez kasa",
       amount: "3000.0000",
       clientOperationKey: "50000000-0000-4000-8000-000000000001",
       contributionId: commissionId,

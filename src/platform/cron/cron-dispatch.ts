@@ -4,7 +4,7 @@ import { noStoreResponseHeaders } from "@/platform/http/response-headers";
 import { hasExactBearerAuthorization } from "@/platform/security/exact-bearer";
 
 export const CRON_DISPATCH_BATCH_LIMIT = 10;
-export const CRON_DISPATCH_DEADLINE_MS = 4_000;
+export const CRON_DISPATCH_DEADLINE_MS = 25_000;
 export const CRON_DISPATCH_GATE_KEY = "platform-cron-dispatch";
 export const CRON_DISPATCH_PATH = "/api/internal/cron/dispatch";
 

@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -10,8 +11,6 @@ import {
 } from "@/features/finance";
 import { spendingActorId } from "@/features/finance/spending-route-support";
 import { authenticateAdminRequest } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import {
   isJsonWriteRequest,
@@ -49,7 +48,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       await readJsonWriteBody(request, 16_384),
     );
     const result = await createOpeningBalance(
-      getPlatformDatabasePool(getDatabaseProbeEnvironment()),
+      await getWorkspaceDatabasePool(principal),
       input,
       {
         actorId: spendingActorId(principal),

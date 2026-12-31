@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 
 import {
@@ -6,8 +7,6 @@ import {
   isAuditEntityType,
 } from "@/features/audit-history";
 import { authenticatePrincipalRequest } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import {
   CORRELATION_ID_HEADER,
   correlationIdFromHeaders,
@@ -60,7 +59,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   try {
     const events = await getAuditHistory(
-      getPlatformDatabasePool(getDatabaseProbeEnvironment()),
+      await getWorkspaceDatabasePool(principal),
       filter.entityType,
       filter.entityId,
       principal,

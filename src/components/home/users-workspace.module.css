@@ -88,6 +88,8 @@
 .editorActions > span { color: var(--ink-soft); font-size: .7rem; }
 .ownerNote { padding: 18px 20px; border-top: 1px solid var(--line); color: var(--ink-soft); font-size: .76rem; }
 .error { margin: 0; color: var(--danger); font-size: .75rem; }
+.passwordPanel { border-top: 1px solid var(--line); }
+.passwordPanel > summary { padding: 16px 20px; cursor: pointer; color: var(--forest); font-weight: 650; font-size: .8rem; }
 
 @media (max-width: 980px) {
   .permissionGrid { grid-template-columns: 1fr; }

@@ -1,3 +1,5 @@
+import { partnershipPaymentErrorResponse } from "@/features/partnership-finance/route-support";
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -16,7 +18,6 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
 } from "@/features/finance/spending-route-support";
 import { authenticateAdminRequest } from "@/platform/auth/server-auth";
@@ -40,7 +41,7 @@ export async function POST(request: NextRequest, context: Context): Promise<Next
     const { id } = await context.params;
     const input = createContributionReceiptInputSchema.parse(await readSpendingBody(request));
     const result = await createPartnershipContributionReceipt(
-      spendingDatabasePool(),
+      await getWorkspaceDatabasePool(principal),
       id,
       input,
       { actorId: spendingActorId(principal), correlationId },
@@ -56,6 +57,8 @@ export async function POST(request: NextRequest, context: Context): Promise<Next
     if (error instanceof PartnershipContributionOverpaymentError) return spendingJson({ status: "overpayment" }, 409);
     if (error instanceof PartnershipIdempotencyConflictError) return spendingJson({ status: "idempotency_conflict" }, 409);
     if (error instanceof PartnershipVersionConflictError) return spendingJson({ status: "version_conflict" }, 409);
+    const paymentError = partnershipPaymentErrorResponse(error);
+    if (paymentError) return paymentError;
     const mysqlErrorCode = safeMySqlErrorCode(error);
     requestLogger(correlationId).error(
       { event: "partnership_contribution_receipt.api.database_failed", mysqlErrorCode },

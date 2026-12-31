@@ -4,8 +4,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import type { AuthenticatedAdmin } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 
 const MAX_BODY_BYTES = 32_768;
 
@@ -16,10 +14,6 @@ export function spendingJson(body: unknown, status = 200): NextResponse {
     "private, no-store, max-age=0, must-revalidate",
   );
   return response;
-}
-
-export function spendingDatabasePool() {
-  return getPlatformDatabasePool(getDatabaseProbeEnvironment());
 }
 
 export function spendingActorId(

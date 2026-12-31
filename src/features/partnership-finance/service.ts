@@ -6,6 +6,7 @@ import Decimal from "decimal.js";
 import type { Pool, PoolConnection } from "mysql2/promise";
 
 import { istanbulDate } from "@/features/finance/period";
+import { createFinanceTransactionInConnection, reverseFinanceTransactionInConnection } from "@/features/finance/account-service";
 import { findProjectForUpdate } from "@/features/projects/repository";
 import {
   ContributionMonthCollisionError,
@@ -22,6 +23,7 @@ import {
   insertContributionRecordIdempotently,
   insertContributionReceiptIdempotently,
   listCommissionRecords,
+  listPartnershipPaymentAccounts,
   listContributionRecords,
   listContributionReceiptRecords,
   type CommissionContributionMode,
@@ -145,6 +147,34 @@ export class PartnershipFutureActualDateError extends Error {
   }
 }
 
+export class PartnershipPaymentAccountRequiredError extends Error {
+  constructor() {
+    super("Select the bank account or cash account receiving this payment.");
+    this.name = "PartnershipPaymentAccountRequiredError";
+  }
+}
+
+async function recordPayment(
+  connection: PoolConnection,
+  payment: { amount: string; receivedOn: string; description: string; paymentAccountId: string; operationKey: string },
+  context: PartnershipWriteContext,
+) {
+  const { transaction } = await createFinanceTransactionInConnection(connection, {
+    amount: payment.amount,
+    occurredOn: payment.receivedOn,
+    description: payment.description.slice(0, 191),
+    targetAccountId: payment.paymentAccountId,
+    sourceAccountId: null,
+    transactionType: "income",
+    clientOperationKey: payment.operationKey,
+  }, context);
+  return {
+    financeTransactionId: transaction.id,
+    paymentAccountId: transaction.targetAccount!.id,
+    paymentAccountName: transaction.targetAccount!.name,
+  };
+}
+
 export type PartnershipWriteContext = Readonly<{
   actorId?: string;
   correlationId: string;
@@ -193,6 +223,8 @@ function commissionShare(
 
 function commissionSummary(record: PartnershipCommission) {
   return {
+    financeTransactionId: record.financeTransactionId,
+    paymentAccountId: record.paymentAccountId,
     agencyCollectedOn: record.agencyCollectedOn,
     closedOn: record.closedOn,
     commissionBasisAmount: record.commissionBasisAmount,
@@ -239,6 +271,7 @@ function commissionCreateMatches(
     stored.status === input.status &&
     stored.agencyCollectedOn === input.agencyCollectedOn &&
     stored.paidOn === input.paidOn &&
+    stored.paymentAccountId === input.paymentAccountId &&
     stored.note === input.note
   );
 }
@@ -269,6 +302,7 @@ function receiptCreateMatches(
     stored.contributionId === contributionId &&
     stored.amount === input.amount &&
     stored.receivedOn === input.receivedOn &&
+    stored.paymentAccountId === input.paymentAccountId &&
     stored.note === input.note &&
     stored.entryType === "receipt" &&
     stored.reversalOfId === null &&
@@ -304,7 +338,7 @@ function allowedContributionTransition(before: ContributionStatus, after: Contri
 
 function assertCommissionUnlocked(
   before: PartnershipCommission,
-  after: Omit<PartnershipCommission, "createdAtUtc" | "id" | "projectName" | "projectShortCode" | "updatedAtUtc" | "version" | "clientOperationKey">,
+  after: Omit<PartnershipCommission, "createdAtUtc" | "id" | "projectName" | "projectShortCode" | "updatedAtUtc" | "version" | "clientOperationKey" | "financeTransactionId" | "paymentAccountName">,
 ): void {
   if (before.status === "expected") return;
   if (
@@ -339,15 +373,17 @@ export async function listPartnershipCommissions(
   rawFilters: PartnershipListFilter,
 ) {
   const filters = partnershipListFilterSchema.parse(rawFilters);
-  const commissions = await withUtcTransaction(pool, (connection) =>
-    listCommissionRecords(connection, filters),
-  );
+  const { commissions, accounts } = await withUtcTransaction(pool, async (connection) => ({
+    commissions: await listCommissionRecords(connection, filters),
+    accounts: await listPartnershipPaymentAccounts(connection),
+  }));
   const sum = (statuses: readonly CommissionStatus[]) =>
     commissions
       .filter((record) => statuses.includes(record.status))
       .reduce((total, record) => total.plus(record.shareAmount), new Decimal(0))
       .toFixed(4);
   return {
+    accounts,
     commissions,
     summary: {
       earnedUnpaidAmount: sum(["agency_collected"]),
@@ -363,6 +399,7 @@ export async function createPartnershipCommission(
   context: PartnershipWriteContext,
 ): Promise<Readonly<{ commission: PartnershipCommission; created: boolean }>> {
   const input = createCommissionInputSchema.parse(rawInput);
+  if (input.status === "paid" && input.paymentAccountId === null) throw new PartnershipPaymentAccountRequiredError();
   if (context.actorId !== undefined) assertCanonicalUuid(context.actorId);
   const nowDate = context.now ?? new Date();
   assertActualDatesNotFuture(istanbulDate(nowDate), input.agencyCollectedOn, input.paidOn);
@@ -378,6 +415,8 @@ export async function createPartnershipCommission(
     const pending: PartnershipCommission = {
       ...input,
       ...share,
+      financeTransactionId: null,
+      paymentAccountName: null,
       createdAtUtc: now,
       id: randomUUID(),
       projectName: selectedProject.displayName,
@@ -385,8 +424,15 @@ export async function createPartnershipCommission(
       updatedAtUtc: now,
       version: 1,
     };
+    if (input.status === "paid") {
+      Object.assign(pending, await recordPayment(connection, {
+        amount: share.shareAmount, receivedOn: input.paidOn!, paymentAccountId: input.paymentAccountId!,
+        description: `Ortaklık komisyonu: ${input.description}`, operationKey: pending.id,
+      }, { ...context, now: nowDate }));
+    }
     const commission = await insertCommissionRecordIdempotently(connection, pending);
     if (!commissionCreateMatches(commission, input)) throw new PartnershipIdempotencyConflictError();
+    if (commission.id !== pending.id) throw new PartnershipIdempotencyConflictError();
     await appendAuditEvent(connection, {
       action: "partnership_commission.created",
       actorId: context.actorId,
@@ -422,6 +468,10 @@ export async function updatePartnershipCommission(
     const share = commissionShare(input.commissionBasisAmount, input.contributionMode);
     const { version: expectedVersion, ...changes } = input;
     assertCommissionUnlocked(before, { ...changes, ...share });
+    if (input.status === "paid" && input.paymentAccountId === null &&
+        (before.status !== "paid" || before.financeTransactionId !== null)) {
+      throw new PartnershipPaymentAccountRequiredError();
+    }
     const after: PartnershipCommission = {
       ...before,
       ...changes,
@@ -431,6 +481,19 @@ export async function updatePartnershipCommission(
       updatedAtUtc: now,
       version: before.version + 1,
     };
+    if (input.status === "paid" && input.paymentAccountId !== null && (
+      before.financeTransactionId === null || before.paymentAccountId !== input.paymentAccountId || before.paidOn !== input.paidOn
+    )) {
+      if (before.financeTransactionId !== null) {
+        await reverseFinanceTransactionInConnection(connection, before.financeTransactionId, {
+          clientOperationKey: randomUUID(), reason: "Ortaklık komisyonu ödeme hesabı veya tarihi düzeltildi.",
+        }, { ...context, now: nowDate }, { allowExpenseManaged: true, preserveOriginalDate: true });
+      }
+      Object.assign(after, await recordPayment(connection, {
+        amount: share.shareAmount, receivedOn: input.paidOn!, paymentAccountId: input.paymentAccountId,
+        description: `Ortaklık komisyonu: ${input.description}`, operationKey: randomUUID(),
+      }, { ...context, now: nowDate }));
+    }
     if (!(await updateCommissionRecord(connection, after, expectedVersion))) {
       throw new PartnershipVersionConflictError();
     }
@@ -631,6 +694,8 @@ export async function createPartnershipContributionReceipt(
     }
     const pending: PartnershipContributionReceipt = {
       ...input,
+      financeTransactionId: null,
+      paymentAccountName: null,
       contributionId,
       createdAtUtc: now,
       entryType: "receipt",
@@ -638,14 +703,16 @@ export async function createPartnershipContributionReceipt(
       reversalOfId: null,
       reversalReason: null,
     };
+    Object.assign(pending, await recordPayment(connection, {
+      amount: input.amount, receivedOn: input.receivedOn, paymentAccountId: input.paymentAccountId,
+      description: `Ortak katkısı: ${before.description}`, operationKey: pending.id,
+    }, { ...context, now: nowDate }));
     const receipt = await insertContributionReceiptIdempotently(connection, pending);
     if (!receiptCreateMatches(receipt, contributionId, input)) {
       throw new PartnershipIdempotencyConflictError();
     }
     if (receipt.id !== pending.id) {
-      const contribution = await findContributionForUpdate(connection, contributionId);
-      if (!contribution) throw new PartnershipRecordNotFoundError();
-      return { contribution, created: false, receipt };
+      throw new PartnershipIdempotencyConflictError();
     }
 
     const after: PartnershipContribution = {
@@ -668,6 +735,8 @@ export async function createPartnershipContributionReceipt(
       actorType: "user",
       afterSummary: {
         amount: receipt.amount,
+        financeTransactionId: receipt.financeTransactionId,
+        paymentAccountId: receipt.paymentAccountId,
         contribution: contributionSummary(after),
         contributionId,
         receivedOn: receipt.receivedOn,
@@ -735,6 +804,9 @@ export async function reversePartnershipContributionReceipt(
       throw new PartnershipReceiptNotReversibleError();
     }
     const pending: PartnershipContributionReceipt = {
+      financeTransactionId: null,
+      paymentAccountId: original.paymentAccountId,
+      paymentAccountName: original.paymentAccountName,
       amount: original.amount,
       clientOperationKey: input.clientOperationKey,
       contributionId: original.contributionId,
@@ -746,14 +818,18 @@ export async function reversePartnershipContributionReceipt(
       reversalOfId: original.id,
       reversalReason: input.reason,
     };
+    if (original.financeTransactionId !== null) {
+      const { transaction } = await reverseFinanceTransactionInConnection(connection, original.financeTransactionId, {
+        clientOperationKey: pending.id, reason: input.reason,
+      }, { ...context, now: nowDate }, { allowExpenseManaged: true });
+      Object.assign(pending, { financeTransactionId: transaction.id });
+    }
     const reversal = await insertContributionReceiptIdempotently(connection, pending);
     if (!receiptReversalMatches(reversal, original, input)) {
       throw new PartnershipIdempotencyConflictError();
     }
     if (reversal.id !== pending.id) {
-      const contribution = await findContributionForUpdate(connection, original.contributionId);
-      if (!contribution) throw new PartnershipRecordNotFoundError();
-      return { contribution, created: false, reversal };
+      throw new PartnershipIdempotencyConflictError();
     }
 
     const latestReceivedOn = await findLatestActiveContributionReceiptDate(
@@ -782,6 +858,8 @@ export async function reversePartnershipContributionReceipt(
       actorType: "user",
       afterSummary: {
         amount: reversal.amount,
+        financeTransactionId: reversal.financeTransactionId,
+        paymentAccountId: reversal.paymentAccountId,
         contribution: contributionSummary(after),
         contributionId: after.id,
         reason: input.reason,

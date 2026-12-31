@@ -55,7 +55,7 @@ describe("finance receivable collection API", () => {
   it("rejects unknown and duplicate filters", async () => {
     const unknown = await GET(
       new NextRequest(
-        "https://portal.example/api/finance/receivables?customerId=customer",
+        "https://portal.example/api/finance/receivables?unknown=customer",
       ),
     );
     const duplicate = await GET(
@@ -67,6 +67,16 @@ describe("finance receivable collection API", () => {
     expect(unknown.status).toBe(400);
     expect(duplicate.status).toBe(400);
     expect(mocks.list).not.toHaveBeenCalled();
+  });
+
+  it("passes combined customer and project filters", async () => {
+    const customerId = "10000000-0000-4000-8000-000000000001";
+    const projectId = "70000000-0000-4000-8000-000000000001";
+    const response = await GET(new NextRequest(`https://portal.example/api/finance/receivables?customerId=${customerId}&projectId=${projectId}`));
+    expect(response.status).toBe(200);
+    expect(mocks.list).toHaveBeenCalledWith({}, { customerId, projectId });
+    const duplicate = await GET(new NextRequest(`https://portal.example/api/finance/receivables?customerId=${customerId}&customerId=${customerId}`));
+    expect(duplicate.status).toBe(400);
   });
 
   it("returns the safe collection movement view without caching", async () => {

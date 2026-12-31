@@ -12,6 +12,7 @@ const financeSections = [
   { href: "/finans/vergiler", label: "Vergiler" },
   { href: "/finans/raporlar", label: "Proje görünümü" },
   { href: "/finans/ortaklik", label: "Ortaklık hesabı" },
+  { href: "/finans/ekstreler", label: "Ekstreler" },
 ] as const;
 
 function isCurrentSection(pathname: string, href: string): boolean {

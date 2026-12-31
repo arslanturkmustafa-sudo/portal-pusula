@@ -11,6 +11,21 @@ import {
 } from "@/features/finance/repository";
 
 describe("finance repository snapshot", () => {
+  it.each([undefined, "70000000-0000-4000-8000-000000000001"])("scopes receivables, monthly totals and movements to the firm (project %s)", async (projectId) => {
+    const customerId = "10000000-0000-4000-8000-000000000001";
+    const execute = vi.fn().mockResolvedValue([[], []]);
+    const connection = { execute } as unknown as PoolConnection;
+    const scope = projectId === undefined ? [customerId] : [projectId, customerId];
+    await listReceivableRecords(connection, "2026-09-01", "2026-10-01", projectId, customerId);
+    expect(execute).toHaveBeenLastCalledWith(
+      expect.stringMatching(/AND collected_r\.customer_id = \?[\s\S]*WHERE r\.(?:project_id = \? AND r\.)?customer_id = \?/u),
+      ["2026-09-01", "2026-10-01", ...scope, ...scope],
+    );
+    await listReceivableCollectionMovements(connection, projectId, customerId);
+    expect(execute).toHaveBeenLastCalledWith(
+      expect.stringMatching(/WHERE r\.(?:project_id = \? AND r\.)?customer_id = \?/u), scope,
+    );
+  });
   it("reads ledger rows and the in-range collection total in one SQL statement", async () => {
     const execute = vi.fn().mockResolvedValue([
       [

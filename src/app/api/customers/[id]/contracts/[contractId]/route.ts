@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -14,8 +15,6 @@ import {
 import { LifecycleArchivedRecordError } from "@/features/lifecycle";
 import { hasPermission } from "@/platform/auth/permissions";
 import { authenticatePrincipalRequest } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import {
   isJsonWriteRequest,
@@ -38,10 +37,6 @@ function json(body: unknown, status = 200): NextResponse {
     "private, no-store, max-age=0, must-revalidate",
   );
   return response;
-}
-
-function databasePool() {
-  return getPlatformDatabasePool(getDatabaseProbeEnvironment());
 }
 
 export async function PATCH(
@@ -70,7 +65,7 @@ export async function PATCH(
       await readJsonWriteBody(request, 16_384),
     );
     const contract = await updateCustomerContract(
-      databasePool(),
+      await getWorkspaceDatabasePool(principal),
       id,
       contractId,
       input,

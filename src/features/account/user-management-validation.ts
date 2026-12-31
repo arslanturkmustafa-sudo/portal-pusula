@@ -75,6 +75,9 @@ function validatePermissionDependencies(
 export const managedProjectIdsSchema = z.array(z.uuid().toLowerCase()).max(200)
   .refine((ids) => new Set(ids).size === ids.length, "Projeler tekrar içeremez.").nullable();
 
+export const managedCustomerIdsSchema = z.array(z.uuid().toLowerCase()).max(200)
+  .refine((ids) => new Set(ids).size === ids.length, "Firmalar tekrar içeremez.").nullable();
+
 const permissionsSchema = z
   .array(permissionSchema)
   .max(PERMISSION_CODES.length - 1)
@@ -95,6 +98,7 @@ export const createManagedUserInputSchema = z
     password: z.string().min(12).max(256),
     permissions: permissionsSchema,
     projectIds: managedProjectIdsSchema.optional(),
+    customerIds: managedCustomerIdsSchema.optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -112,6 +116,7 @@ export const updateManagedUserInputSchema = z
   .object({
     permissions: permissionsSchema,
     projectIds: managedProjectIdsSchema.optional(),
+    customerIds: managedCustomerIdsSchema.optional(),
     status: z.enum(["active", "disabled"]),
   })
   .strict()
@@ -121,3 +126,11 @@ export const updateManagedUserInputSchema = z
 
 export type CreateManagedUserInput = z.infer<typeof createManagedUserInputSchema>;
 export type UpdateManagedUserInput = z.infer<typeof updateManagedUserInputSchema>;
+
+export const resetManagedUserPasswordInputSchema = z.object({
+  newPassword: z.string().min(12).max(256),
+  confirmation: z.string().min(12).max(256),
+}).strict().refine(value => value.newPassword === value.confirmation, {
+  message: "Parola tekrarı eşleşmiyor.", path: ["confirmation"],
+});
+export type ResetManagedUserPasswordInput = z.infer<typeof resetManagedUserPasswordInputSchema>;

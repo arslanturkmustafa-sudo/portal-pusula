@@ -635,3 +635,12 @@ export async function insertFinanceLedgerEntries(
     }
   }
 }
+
+export async function findPartnershipByFinanceTransactionForUpdate(connection: PoolConnection, financeTransactionId: string): Promise<string | null> {
+  const [commissions] = await connection.execute<(RowDataPacket & { id: string })[]>(
+    `SELECT id FROM partnership_commission WHERE finance_transaction_id = ? FOR UPDATE`, [financeTransactionId]);
+  if (commissions[0]) return commissions[0].id;
+  const [receipts] = await connection.execute<(RowDataPacket & { id: string })[]>(
+    `SELECT id FROM partnership_contribution_receipt WHERE finance_transaction_id = ? FOR UPDATE`, [financeTransactionId]);
+  return receipts[0]?.id ?? null;
+}

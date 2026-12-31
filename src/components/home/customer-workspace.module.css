@@ -1,0 +1,318 @@
+.directory[hidden],
+.panel[hidden] {
+  display: none;
+}
+
+.directory :global(.section-heading),
+.directory :global(.ledger-tools) {
+  flex-wrap: wrap;
+}
+
+.yearFilter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.yearFilter select {
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  .directory :global(.ledger-tools) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .yearFilter select {
+    min-height: 44px;
+    flex: 1;
+  }
+
+  .directory :global(.filter-set) {
+    width: auto;
+  }
+
+  .directory :global(.filter-set) button {
+    flex: 1;
+    min-height: 42px;
+  }
+}
+
+@media (max-width: 380px) {
+  .directory :global(.ledger-tools) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.detail {
+  min-width: 0;
+  margin-top: 18px;
+  scroll-margin-top: 16px;
+}
+
+.detail:focus {
+  outline: none;
+}
+
+.navigation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  margin-bottom: 18px;
+}
+
+.backButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.backButton:hover {
+  background: var(--sheet-soft);
+  border-color: var(--forest);
+}
+
+.customerSwitcher {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+}
+
+.customerSwitcher select {
+  min-width: 160px;
+  max-width: 320px;
+  min-height: 44px;
+  padding: 8px 32px 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+}
+
+.nextVisit {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 0 auto;
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+}
+
+.nextVisit strong {
+  color: var(--ink);
+  font-size: 0.8rem;
+}
+
+.workspace {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--sheet);
+  box-shadow: var(--shadow-sm);
+}
+
+.stickyHeader {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 12px 12px 0 0;
+  background: var(--sheet);
+}
+
+.stickyHeader :global(.customer-workspace-heading) {
+  min-height: 92px;
+  align-items: center;
+  padding: 20px 0 16px;
+}
+
+.stickyHeader h2 {
+  overflow-wrap: anywhere;
+  font-size: clamp(1.2rem, 3vw, 1.65rem);
+  font-weight: 650;
+}
+
+.stickyHeader :global(.customer-workspace-heading) > span {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--sheet-soft);
+  font-size: 0.7rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.tabs > button {
+  flex-shrink: 0;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tabs > button:hover {
+  background: var(--sheet-soft);
+  color: var(--ink);
+}
+
+.tabs > button[aria-selected="true"] {
+  border-bottom-color: var(--forest);
+  background: #f0f4ff;
+  color: var(--forest);
+}
+
+.tabs > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -4px;
+}
+
+.panel {
+  min-width: 0;
+  padding: 0 24px 24px;
+}
+
+.panel :global(.contract-sheet),
+.panel :global(.visit-sheet) {
+  padding: 16px 0 0;
+  border: 0;
+}
+
+.panel :global(.contract-form) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.panel :global(.contract-project-field) {
+  grid-column: auto;
+}
+
+.panel :global(.visit-row) {
+  padding: 18px 0;
+}
+
+.visitActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.75rem;
+}
+
+.visitActions > span {
+  color: var(--ink-soft);
+}
+
+.visitActions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--forest);
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .navigation {
+    gap: 12px;
+  }
+
+  .backButton {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .customerSwitcher {
+    flex: 1 1 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .customerSwitcher select {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .nextVisit {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: 0;
+  }
+
+  .stickyHeader {
+    padding: 0 14px;
+  }
+
+  .stickyHeader :global(.customer-workspace-heading) {
+    min-height: 90px;
+    align-items: center;
+    flex-wrap: wrap;
+    flex-direction: row;
+    gap: 10px;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding-bottom: 8px;
+  }
+
+  .tabs > button {
+    padding-right: 12px;
+    padding-left: 12px;
+    font-size: 0.75rem;
+  }
+
+  .panel {
+    padding: 0 14px 18px;
+  }
+
+  .panel :global(.contract-form) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 430px) {
+  .panel :global(.contract-form) {
+    grid-template-columns: 1fr;
+  }
+}

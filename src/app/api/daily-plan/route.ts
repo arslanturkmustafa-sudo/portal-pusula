@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -7,8 +8,6 @@ import {
 } from "@/features/daily-plan";
 import { hasPermission } from "@/platform/auth/permissions";
 import { authenticateAdminRequest } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -20,10 +19,6 @@ function json(body: unknown, status = 200): NextResponse {
     "private, no-store, max-age=0, must-revalidate",
   );
   return response;
-}
-
-function databasePool() {
-  return getPlatformDatabasePool(getDatabaseProbeEnvironment());
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
@@ -44,7 +39,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
     const input = dailyPlanQuerySchema.parse(Object.fromEntries(queryEntries));
     const agenda = await getDailyAgenda(
-      databasePool(),
+      await getWorkspaceDatabasePool(principal),
       input.date,
       input.view,
       hasPermission(principal, "tasks.read"),

@@ -507,8 +507,11 @@ function managedColumnVerificationPredicate(analysis) {
     `COLUMN_NAME = ${sqlString(analysis.columnName)}`,
     `DATA_TYPE = ${sqlString(spec.dataType)}`,
     `IS_NULLABLE = ${sqlString(spec.nullable ? "YES" : "NO")}`,
-    "EXTRA = ''",
+    spec.generatedExpression === undefined ? "EXTRA = ''" : "EXTRA = 'STORED GENERATED'",
   ];
+  if (spec.generatedExpression !== undefined) {
+    predicates.push(`LOWER(REPLACE(REPLACE(GENERATION_EXPRESSION, CHAR(96), ''), ' ', '')) = ${sqlString(spec.generatedExpression)}`);
+  }
   if (spec.maxLength !== undefined) {
     predicates.push(`CHARACTER_MAXIMUM_LENGTH = ${spec.maxLength}`);
   }

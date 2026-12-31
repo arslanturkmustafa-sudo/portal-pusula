@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { authenticateCurrentPrincipal } from "@/platform/auth/server-auth";
 import { safePortalReturnPath } from "@/platform/navigation/portal-return-path";
+import { workspacesEnabled } from "@/platform/workspaces/registry";
 
 import styles from "./login.module.css";
 
@@ -41,6 +42,10 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
         <form className={styles.form} action="/api/auth/login" method="post">
           <input name="next" type="hidden" value={returnPath} />
+          {workspacesEnabled() ? <label>
+            <span>İşletme kodu</span>
+            <input name="workspace" autoComplete="organization" maxLength={40} placeholder="Ana işletme için boş bırakın" pattern="[a-z][a-z0-9-]{2,39}" />
+          </label> : null}
           <label>
             <span>E-posta</span>
             <input
@@ -61,6 +66,10 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               required
               type="password"
             />
+          </label>
+          <label className={styles.remember}>
+            <input name="remember" type="checkbox" value="1" />
+            <span>Bu cihazda oturumumu 30 gün açık tut (yönetici hesabı)</span>
           </label>
 
           {hata === "1" ? (

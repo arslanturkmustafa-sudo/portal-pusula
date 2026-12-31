@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -17,7 +18,6 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
 } from "@/features/finance/spending-route-support";
 import { authenticateAdminRequest } from "@/platform/auth/server-auth";
@@ -40,7 +40,7 @@ export async function PATCH(request: NextRequest, context: Context): Promise<Nex
   try {
     const { id } = await context.params;
     const input = updateContributionInputSchema.parse(await readSpendingBody(request));
-    const contribution = await updatePartnershipContribution(spendingDatabasePool(), id, input, {
+    const contribution = await updatePartnershipContribution(await getWorkspaceDatabasePool(principal), id, input, {
       actorId: spendingActorId(principal),
       correlationId,
     });

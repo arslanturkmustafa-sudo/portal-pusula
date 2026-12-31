@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -17,7 +18,6 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
 } from "@/features/finance/spending-route-support";
 import { hasPermission } from "@/platform/auth/permissions";
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (!principal) return spendingJson({ status: "unauthorized" }, 401);
   const correlationId = correlationIdFromHeaders(request.headers);
   try {
-    const plans = await listRecurringExpensePlans(spendingDatabasePool());
+    const plans = await listRecurringExpensePlans(await getWorkspaceDatabasePool(principal));
     if (hasPermission(principal, "finance.accounts.read")) {
       return spendingJson({ plans });
     }
@@ -81,7 +81,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return spendingJson({ status: "forbidden" }, 403);
     }
     const result = await createRecurringExpensePlan(
-      spendingDatabasePool(),
+      await getWorkspaceDatabasePool(principal),
       input,
       {
         actorId: spendingActorId(principal),

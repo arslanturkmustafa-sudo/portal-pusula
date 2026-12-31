@@ -91,7 +91,7 @@ describe.skipIf(!enabled).sequential("ByPusula transfer on disposable MariaDB", 
   afterAll(async () => { if (pool) await pool.end(); });
 
   it("applies the real migration and serializes concurrent first delivery without replacing a snapshot", async () => {
-    expect(await count("SELECT COUNT(*) AS total FROM __drizzle_migrations")).toBe(28);
+    expect(await count("SELECT COUNT(*) AS total FROM __drizzle_migrations")).toBe(32);
     const [columns] = await pool.execute<(RowDataPacket & { COLLATION_NAME: string })[]>(
       `SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
         AND TABLE_NAME IN ('bypusula_analysis', 'bypusula_task_link') AND DATA_TYPE = 'char'`);

@@ -86,7 +86,7 @@
   margin-bottom: 8px;
 }
 
-.form input {
+.form input:not([type="checkbox"]) {
   background: #f8f9fc;
   border: 1px solid #dce1ea;
   border-radius: 11px;
@@ -97,10 +97,31 @@
   width: 100%;
 }
 
-.form input:focus {
+.form input:not([type="checkbox"]):focus {
   border-color: #2456d7;
   box-shadow: 0 0 0 4px rgba(36, 86, 215, 0.11);
   outline: none;
+}
+
+.remember {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  justify-self: start;
+  min-height: 24px;
+}
+
+.remember input {
+  accent-color: #2456d7;
+  flex: 0 0 16px;
+  height: 16px;
+  margin: 0;
+  width: 16px;
+}
+
+.form .remember span {
+  margin: 0;
 }
 
 .form button {

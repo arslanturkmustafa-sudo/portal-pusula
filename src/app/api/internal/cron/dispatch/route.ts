@@ -2,6 +2,7 @@ import { configuredCronDispatchHandler } from "@/platform/cron/configured-cron-d
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export const POST = configuredCronDispatchHandler;
 export const GET = configuredCronDispatchHandler;

@@ -70,6 +70,7 @@ const allMigratedPlatformTables = [
   userNotificationSettingTable,
   userPermissionTable,
   userProjectAccessTable,
+  "workspace_registry",
   workTaskTable,
   projectTable,
   workTaskProjectTable,
@@ -91,9 +92,23 @@ const allMigratedPlatformTables = [
   recurringExpenseTable,
   bypusulaAnalysisTable,
   bypusulaTaskLinkTable,
+  "user_customer_access",
+  "customer_billable_expense",
+  "customer_reconciliation",
+  "sales_taxonomy",
+  "sales_firm_profile",
+  "sales_contact",
+  "sales_opportunity",
+  "sales_interaction",
+  "sales_template",
+  "sales_offer",
+  "sales_offer_revision",
+  "sales_offer_event",
+  "web_push_subscription",
+  "finance_statement_row",
 ] as const;
 const repositoryRoot = process.cwd();
-const expectedMigrationCount = 28;
+const expectedMigrationCount = 38;
 const migrationLockWaitTimeoutMs = 5_000;
 const migrationLockPollIntervalMs = 25;
 
@@ -363,6 +378,16 @@ async function waitForBlockedMigrationRunners(
 async function resetKnownMigrationArtifacts(pool: Pool): Promise<void> {
   // These identifiers are compile-time constants and this suite is enabled only
   // for the disposable MariaDB provisioned by scripts/test-mariadb.mjs.
+  for (const table of [
+    "finance_statement_row",
+    "web_push_subscription",
+    "sales_offer_event", "sales_offer_revision", "sales_offer", "sales_interaction",
+    "sales_opportunity", "sales_contact", "sales_firm_profile", "sales_taxonomy",
+    "sales_template", "customer_billable_expense", "customer_reconciliation",
+    "user_customer_access", userProjectAccessTable,
+  ] as const) {
+    await pool.query(`DROP TABLE IF EXISTS \`${table}\``);
+  }
   await pool.query(`DROP TABLE IF EXISTS \`${bypusulaTaskLinkTable}\``);
   await pool.query(`DROP TABLE IF EXISTS \`${bypusulaAnalysisTable}\``);
   await pool.query(`DROP TABLE IF EXISTS \`${recurringExpenseTable}\``);
@@ -375,14 +400,14 @@ async function resetKnownMigrationArtifacts(pool: Pool): Promise<void> {
   await pool.query(`DROP TABLE IF EXISTS \`${creditCardInstallmentTable}\``);
   await pool.query("DROP TABLE IF EXISTS `receivable_collection`");
   await pool.query(`DROP TABLE IF EXISTS \`${expenseTable}\``);
-  await pool.query(`DROP TABLE IF EXISTS \`${financeTransactionTable}\``);
-  await pool.query(`DROP TABLE IF EXISTS \`${financeAccountTable}\``);
   await pool.query(`DROP TABLE IF EXISTS \`${loginAttemptThrottleTable}\``);
   await pool.query(
     `DROP TABLE IF EXISTS \`${partnershipContributionReceiptTable}\``,
   );
   await pool.query(`DROP TABLE IF EXISTS \`${partnershipContributionTable}\``);
   await pool.query(`DROP TABLE IF EXISTS \`${partnershipCommissionTable}\``);
+  await pool.query(`DROP TABLE IF EXISTS \`${financeTransactionTable}\``);
+  await pool.query(`DROP TABLE IF EXISTS \`${financeAccountTable}\``);
   await pool.query(`DROP TABLE IF EXISTS \`${expenseCategoryTable}\``);
   await pool.query(`DROP TABLE IF EXISTS \`${creditCardTable}\``);
   await pool.query(`DROP TABLE IF EXISTS \`${workTaskProjectTable}\``);
@@ -394,7 +419,7 @@ async function resetKnownMigrationArtifacts(pool: Pool): Promise<void> {
   await pool.query(`DROP TABLE IF EXISTS \`${projectTable}\``);
   await pool.query("DROP TABLE IF EXISTS `customer`");
   await pool.query(`DROP TABLE IF EXISTS \`${userPermissionTable}\``);
-  await pool.query(`DROP TABLE IF EXISTS \`${userProjectAccessTable}\``);
+  await pool.query("DROP TABLE IF EXISTS workspace_registry");
   await pool.query(`DROP TABLE IF EXISTS \`${userNotificationSettingTable}\``);
   await pool.query(`DROP TABLE IF EXISTS \`${userAccountTable}\``);
   await pool.query("DROP TABLE IF EXISTS `cron_dispatch_gate`");
@@ -1221,7 +1246,7 @@ describe.skipIf(!disposableMariaDbEnabled).sequential(
       ]);
     });
 
-    it("records the immutable 0000 through 0027 migration hash chain", async () => {
+    it("records the immutable 0000 through 0037 migration hash chain", async () => {
       const [rows] = await pool.query<MigrationRow[]>(
         `SELECT id, hash, created_at FROM \`${migrationTable}\` ORDER BY id`,
       );
@@ -1366,6 +1391,16 @@ describe.skipIf(!disposableMariaDbEnabled).sequential(
           hash: "0dca41b69fa1663065e4068e83a22897ff41cb98bfc84f93abd3225d7d1786ce",
           id: 28,
         },
+        { created_at: 1789992516089, hash: "4f00a6971af0f9c62f60ae94ba850abaed1fd00ff909064711417c8e3a993385", id: 29 },
+        {"created_at":1790079957812,"hash":"8c4a6f79496fb34e1d9e5a734a315a18d611cc0bb0bb1723dbf1f2fbb4c155f4","id":30},
+        {"created_at":1790146297399,"hash":"3c01da82e03f0ff10c2dd1724da34fadb414470c3463ed80a0d10c5fc94ad663","id":31},
+        {"created_at":1790150245794,"hash":"172af6c60259bf3539a7f9090b448cf95ddfdf6d70046109c58d14e5f3140052","id":32},
+        { created_at: 1791202700598, hash: "b72ddcdc6a34289e7b6adadbb9d334d34bbcb2368883142ebef3de573f0790b4", id: 33 },
+        { created_at: 1791454522004, hash: "b7a2a68f7f5200b81f256e6411e85f4d1c6ee8fa06ef772298b7d9ba566c4eb4", id: 34 },
+        { created_at: 1792071507462, hash: "132161c612f63dc0475a963487c2a13b04fd9db0d80b98c337a55b71021e75a7", id: 35 },
+        { created_at: 1792077754108, hash: "2791f0471052cfbdef502c2e3620eb4aa8db956031928c8b1ce33a8595fde115", id: 36 },
+        { created_at: 1794636088680, hash: "98b97c011a5420b4eafe1c2c49a20727022c9226ace62b204c2f436eda438f45", id: 37 },
+        { created_at: 1796127351231, hash: "428804555aed36535853b2a6c8614fe78abdd0a9c8c8043d8ae7fdfd6bc814df", id: 38 },
       ]);
     });
 

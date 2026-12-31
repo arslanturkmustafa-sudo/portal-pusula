@@ -88,7 +88,7 @@ function setNativeInputValue(input: HTMLInputElement, value: string): void {
   setter.call(input, value);
 }
 
-function renderWorkspace(fetchMock: ReturnType<typeof vi.fn>) {
+function renderWorkspace(fetchMock: ReturnType<typeof vi.fn>, tab: "general" | "visits" = "general") {
   vi.stubGlobal("fetch", fetchMock);
   render(
     <CustomerWorkspace
@@ -98,14 +98,69 @@ function renderWorkspace(fetchMock: ReturnType<typeof vi.fn>) {
       onVisitsSaved={vi.fn()}
     />,
   );
+  if (tab === "visits") fireEvent.click(screen.getByRole("tab", { name: "Ziyaret planı" }));
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
 });
 
 describe("CustomerWorkspace reliable date writes", () => {
+  it.each([true, false])("shows the inline firm statement only with finance permission (%s)", async (canReadReceivables) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/api/finance/receivables")) return jsonResponse({ receivables: [] });
+      if (String(input).includes("/api/finance/customer-billing")) return jsonResponse({ canWrite: false, canReadCalendar: true, expenses: [], reconciliations: [], preview: { lines: [] } });
+      return jsonResponse({ contracts: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<CustomerWorkspace customer={customer} live onContractSaved={vi.fn()} onVisitsSaved={vi.fn()} capabilities={{ canReadAudit: false, canLifecycleContracts: false, canLifecycleCustomers: false, canReadReceivables }} />);
+    await waitFor(() => expect(screen.queryByText("Sözleşme bilgileri yükleniyor…")).not.toBeInTheDocument());
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/finance/"))).toBe(false);
+    if (canReadReceivables) {
+      await userEvent.click(screen.getByRole("tab", { name: "Cari hesap" }));
+      expect(await screen.findByRole("region", { name: "Zevahir Home cari hesabı" })).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledWith(`/api/finance/receivables?customerId=${customerId}`, expect.anything());
+    } else {
+      expect(screen.queryByRole("tab", { name: "Cari hesap" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("tab", { name: "Masraf ve mutabakat" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Zevahir Home cari hesabı" })).not.toBeInTheDocument();
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/finance/receivables"))).toBe(false);
+    }
+  });
+  it("loads financial sections on demand and retains unsaved fields across keyboard tab changes", async () => {
+    const billing = { canWrite: true, canReadCalendar: true, expenses: [], reconciliations: [], preview: { lines: [], netAmount: "0", vatAmount: "0", totalAmount: "0" } };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/finance/customer-billing")) return jsonResponse(billing);
+      if (url.includes("/api/finance/receivables")) return jsonResponse({ receivables: [] });
+      return jsonResponse({ contracts: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<CustomerWorkspace customer={customer} live capabilities={{ canLifecycleCustomers: false, canLifecycleContracts: false, canReadAudit: false, canReadReceivables: true }} onContractSaved={vi.fn()} onVisitsSaved={vi.fn()} />);
+    await user.click(screen.getByRole("tab", { name: "Masraf ve mutabakat" }));
+    await screen.findByRole("button", { name: "Masrafı kaydet" });
+    const description = screen.getByRole("textbox", { name: "Açıklama" });
+    await user.type(description, "Saha ziyareti ulaşım bedeli");
+    const billingRequests = () => fetchMock.mock.calls.filter(([input]) => String(input).includes("/api/finance/customer-billing"));
+    expect(billingRequests()).toHaveLength(1);
+    const billingTab = screen.getByRole("tab", { name: "Masraf ve mutabakat" });
+    billingTab.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("tab", { name: "Cari hesap" })).toHaveFocus();
+    expect(await screen.findByRole("region", { name: "Zevahir Home cari hesabı" })).toBeVisible();
+    expect(description).not.toBeVisible();
+    await user.keyboard("{End}");
+    expect(description).toBeVisible();
+    expect(description).toHaveValue("Saha ziyareti ulaşım bedeli");
+    expect(billingRequests()).toHaveLength(1);
+    await user.keyboard("{Home}");
+    expect(screen.getByRole("tab", { name: "Genel bilgiler" })).toHaveFocus();
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+  });
+
   it("does not publish one loaded month as the customer's global visit summary", async () => {
     const onVisitsSaved = vi.fn();
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -491,6 +546,8 @@ describe("CustomerWorkspace reliable date writes", () => {
   });
 
   it("starts with a clean contract and plan session when the customer changes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-01T09:00:00Z"));
     const firstVisit = {
       committedOn: "2026-09-02",
       deliveredOn: null,
@@ -557,8 +614,8 @@ describe("CustomerWorkspace reliable date writes", () => {
       screen.getByRole("button", { name: "Sözleşmeyi kaydet" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Başlangıç")).not.toHaveValue("2026-12-31");
-    expect(screen.getByLabelText("Bitiş")).not.toHaveValue("2026-01-01");
+    expect(screen.getByLabelText("Başlangıç")).toHaveValue("2026-09-01");
+    expect(screen.getByLabelText("Bitiş")).toHaveValue("2027-08-31");
     expect(screen.getByLabelText("Aylık ücret")).toHaveValue("50000");
     expect(
       screen.getByRole("spinbutton", { name: /Ödeme günü/u }),
@@ -1050,7 +1107,7 @@ describe("CustomerWorkspace reliable date writes", () => {
       throw new Error(`Unexpected request: ${method} ${url}`);
     });
     const user = userEvent.setup();
-    renderWorkspace(fetchMock);
+    renderWorkspace(fetchMock, "visits");
 
     await user.click(
       await screen.findByRole("button", { name: "+ Ziyaret satırı" }),
@@ -1079,6 +1136,56 @@ describe("CustomerWorkspace reliable date writes", () => {
         },
       ],
     });
+  });
+
+  it.each([
+    { locations: ["Fabrika A", "Fabrika B"], times: ["", ""] },
+    { locations: ["Merkez", "Merkez"], times: ["09:00", "14:00"] },
+    { locations: ["Fabrika A", "Fabrika B"], times: ["09:00", "09:00"] },
+  ])("saves separate same-day visits: $locations at $times", async ({ locations, times }) => {
+    const putBodies: unknown[] = [];
+    let savedVisits: unknown[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/contracts")) return jsonResponse({ contracts: [contract] });
+      if (url.includes("/month-plans/") && init?.method === "PUT") {
+        const body = JSON.parse(String(init.body));
+        putBodies.push(body);
+        savedVisits = body.visits.map((visit: { committedOn: string; internalStartTime: string | null; internalDurationMinutes: number | null; locationLabel: string | null }, index: number) => ({
+          ...visit,
+          id: `30000000-0000-4000-8000-00000000000${index + 1}`,
+          internalPlannedAtUtc: visit.internalStartTime === null ? null : new Date(`${visit.committedOn}T${visit.internalStartTime}:00+03:00`).toISOString(),
+          deliveredOn: null,
+          resolutionNote: null,
+          resolutionStatus: "planned",
+        }));
+        return jsonResponse({ monthPlan: { visits: savedVisits } });
+      }
+      // Saving a native month change reloads that month, including after a date rollover.
+      if (url.includes("/month-plans/")) return jsonResponse({ monthPlan: { visits: savedVisits } });
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    const user = userEvent.setup();
+    renderWorkspace(fetchMock, "visits");
+    const addVisit = await screen.findByRole("button", { name: "+ Ziyaret satırı" });
+    await user.click(addVisit);
+    await user.click(addVisit);
+    setNativeInputValue(screen.getByLabelText("Plan ayı") as HTMLInputElement, "2026-10");
+    for (let index = 0; index < 2; index++) {
+      setNativeInputValue(screen.getAllByLabelText("Ziyaret günü")[index] as HTMLInputElement, "2026-10-15");
+      setNativeInputValue(screen.getAllByLabelText("Konum / görüşme kanalı")[index] as HTMLInputElement, locations[index]);
+      setNativeInputValue(screen.getAllByLabelText("İç saat")[index] as HTMLInputElement, times[index]);
+      if (times[index]) setNativeInputValue(screen.getAllByLabelText("Süre (dk)")[index] as HTMLInputElement, "60");
+    }
+    await user.click(screen.getByRole("button", { name: "Aylık planı kaydet" }));
+    await waitFor(() => expect(putBodies).toHaveLength(1));
+    expect(putBodies[0]).toEqual({ visits: locations.map((locationLabel, index) => ({
+      committedOn: "2026-10-15", locationLabel,
+      internalStartTime: times[index] || null,
+      internalDurationMinutes: times[index] ? 60 : null,
+    })) });
+    await waitFor(() => expect(screen.getAllByDisplayValue("2026-10-15")).toHaveLength(2));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("edits a makeup visit and replaces a planned visit while preserving completion", async () => {
@@ -1161,7 +1268,7 @@ describe("CustomerWorkspace reliable date writes", () => {
       throw new Error(`Unexpected request: ${method} ${url}`);
     });
     const user = userEvent.setup();
-    renderWorkspace(fetchMock);
+    renderWorkspace(fetchMock, "visits");
 
     const locations = await screen.findAllByLabelText("Konum / görüşme kanalı");
     expect(locations[0]).toBeEnabled();
@@ -1262,6 +1369,7 @@ describe("CustomerWorkspace reliable date writes", () => {
       />,
     );
 
+    await user.click(screen.getByRole("tab", { name: "Ziyaret planı" }));
     const note = await screen.findByLabelText("Açıklama");
     expect(screen.getByLabelText("Gerçekleşen gün")).toBeDisabled();
     expect(

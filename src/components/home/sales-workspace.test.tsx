@@ -1,0 +1,92 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { salesDataFixture } from "../../../tests/fixtures/sales";
+vi.mock("@/components/portal/workspace-context", () => ({ useWorkspace: () => ({ code: "default", displayName: "Mühendis Kafası" }) }));
+vi.mock("@/components/portal/portal-page-header", () => ({ PortalPageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
+vi.mock("next/link", () => ({ default: (props: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props} /> }));
+import { SalesWorkspace } from "./sales-workspace";
+const fetchMock = vi.fn();
+beforeEach(() => { vi.stubGlobal("fetch", fetchMock); fetchMock.mockResolvedValue({ ok: true, json: async () => salesDataFixture() }); });
+afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+describe("sales workspace", () => {
+  it("starts with prospects and keeps customer proposals available separately", async () => {
+    const data = salesDataFixture();
+    const customer = { ...data.firms[0], customerId: "10000000-0000-4000-8000-000000000099", displayName: "Mevcut Müşteri", relationship: "customer" as const };
+    data.firms.push(customer);
+    data.offers.push({ ...data.offers[0], id: "50000000-0000-4000-8000-000000000099", customerId: customer.customerId, offerNumber: "MUSTERI-001" });
+    fetchMock.mockResolvedValue({ ok: true, json: async () => data });
+    render(<SalesWorkspace />);
+    await screen.findByRole("button", { name: /Örnek Perakende/u });
+    const relationship = screen.getByLabelText("Firma niteliği");
+    expect(relationship).toHaveValue("prospect");
+    expect(screen.queryByRole("button", { name: /Mevcut Müşteri/u })).not.toBeInTheDocument();
+    fireEvent.change(relationship, { target: { value: "customer" } });
+    expect(screen.getByRole("button", { name: /Mevcut Müşteri/u })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Örnek Perakende/u })).not.toBeInTheDocument();
+    fireEvent.change(relationship, { target: { value: "" } });
+    expect(screen.getByRole("button", { name: /Örnek Perakende/u })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Mevcut Müşteri/u })).toBeVisible();
+    fireEvent.change(relationship, { target: { value: "prospect" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "Satış bölümleri" })).getByRole("button", { name: "Teklifler" }));
+    expect(within(screen.getByRole("region", { name: "Tüm teklifler" })).getByText("MUSTERI-001")).toBeVisible();
+  });
+
+  it("filters firms by sector and shows the immutable history separately from sales stages", async () => {
+    render(<SalesWorkspace />); await screen.findByRole("button", { name: /Örnek Perakende/u });
+    fireEvent.change(screen.getByLabelText("Sektör", { selector: "select" }), { target: { value: "Üretim" } });
+    expect(screen.getByText("Bu filtrelerle firma bulunamadı.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Sektör", { selector: "select" }), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Örnek Perakende/u }));
+    fireEvent.click(screen.getByRole("button", { name: "İletişim geçmişi" }));
+    expect(screen.getByText("Pilot çalışma önerisi")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Durum / Yanıt ekle" }));
+    expect(screen.getByLabelText("Gerçek işlem tarihi ve saati (İstanbul)")).toHaveValue("");
+    expect(screen.getByLabelText("İletişim durumu", { selector: 'select[name="status"]' })).toHaveValue("delivered");
+  });
+  it("keeps incomplete proposals editable and links each document to an explicit revision", async () => {
+    render(<SalesWorkspace />); await screen.findByRole("button", { name: /Örnek Perakende/u });
+    fireEvent.click(screen.getByRole("button", { name: "Teklifler" }));
+    expect(screen.getByRole("link", { name: "Word belgesi" })).toHaveAttribute("href", expect.stringContaining("revision=1&format=docx"));
+    fireEvent.click(screen.getByRole("button", { name: "Yeni sürüm" }));
+    expect(screen.getByLabelText("Hazırlayan kurum")).toHaveValue("Mühendis Kafası");
+    expect(screen.getByLabelText("Kalem 1 birim bedeli")).toHaveValue("10000.00");
+  });
+  it("does not show mutation controls or offers without the matching capability", async () => {
+    const data = salesDataFixture(); data.capabilities = { canWrite: false, canPlan: false, canReadOffers: false, canWriteOffers: false, canAssign: false }; data.offers = []; data.templates = [];
+    fetchMock.mockResolvedValue({ ok: true, json: async () => data });
+    render(<SalesWorkspace />); await screen.findByRole("button", { name: /Örnek Perakende/u });
+    expect(screen.queryByRole("button", { name: "+ Aday firma" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Teklif hazırla" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Teklifler" })).not.toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  });
+  it("starts with single-line closed firms and expands or closes the chosen firm", async () => {
+    render(<SalesWorkspace />);
+    const button = await screen.findByRole("button", { name: /Örnek Perakende/u });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("group", { name: "Firma bölümleri" })).not.toBeInTheDocument();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("group", { name: "Firma bölümleri" })).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("group", { name: "Firma bölümleri" })).not.toBeInTheDocument();
+  });
+  it("lists proposals from all firms and filters by company and status independently", async () => {
+    const data = salesDataFixture();
+    data.firms.push({ ...data.firms[0], customerId: "10000000-0000-4000-8000-000000000099", displayName: "Diğer Firma" });
+    data.offers.push({ ...data.offers[0], id: "20000000-0000-4000-8000-000000000099", customerId: data.firms[1].customerId, offerNumber: "DIGER-001", status: "sent" });
+    fetchMock.mockResolvedValue({ ok: true, json: async () => data });
+    render(<SalesWorkspace />);
+    await screen.findByRole("button", { name: /Örnek Perakende/u });
+    fireEvent.click(within(screen.getByRole("group", { name: "Satış bölümleri" })).getByRole("button", { name: "Teklifler" }));
+    const panel = within(screen.getByRole("region", { name: "Tüm teklifler" }));
+    expect(panel.getByText(data.firms[0].displayName)).toBeVisible();
+    expect(panel.getByText("Diğer Firma")).toBeVisible();
+    fireEvent.change(panel.getByLabelText("Firma / Teklif ara"), { target: { value: "Diğer" } });
+    expect(panel.queryByText(data.firms[0].displayName)).not.toBeInTheDocument();
+    expect(panel.getByText("DIGER-001")).toBeVisible();
+    fireEvent.change(panel.getByLabelText("Teklif durumu"), { target: { value: "draft" } });
+    expect(panel.getByText("Bu görünümde teklif bulunamadı.")).toBeVisible();
+  });
+});

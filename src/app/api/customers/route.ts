@@ -1,3 +1,5 @@
+import { customerScope } from "@/platform/auth/customer-access";
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { projectScope } from "@/platform/auth/project-access";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -12,8 +14,6 @@ import {
 } from "@/features/customers";
 import { hasPermission } from "@/platform/auth/permissions";
 import { authenticatePrincipalRequest } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import {
   isJsonWriteRequest,
@@ -35,10 +35,6 @@ function json(body: unknown, status = 200): NextResponse {
   return response;
 }
 
-function databasePool() {
-  return getPlatformDatabasePool(getDatabaseProbeEnvironment());
-}
-
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const principal = await authenticatePrincipalRequest(request);
   if (!principal) {
@@ -49,14 +45,22 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const customers = await listCustomers(databasePool(), {
-      projectIds: projectScope(principal),
+    const relationship = z.enum(["customer", "prospect"]).optional().parse(
+      request.nextUrl.searchParams.get("relationship") ?? undefined,
+    );
+    const customers = await listCustomers(await getWorkspaceDatabasePool(principal), {
+      customerIds: customerScope(principal), projectIds: projectScope(principal),
+      ...(relationship ? { relationship } : {}),
+      ...(relationship === "customer" && hasPermission(principal, "contracts.read")
+        ? { includeContractYears: true }
+        : {}),
       includeBilling: hasPermission(principal, "contracts.billing.read"),
       includeContact: hasPermission(principal, "customers.contact.read"),
       includeVisits: hasPermission(principal, "visits.read"),
     });
     return json({ customers });
-  } catch {
+  } catch (error) {
+    if (error instanceof z.ZodError) return json({ status: "validation_error" }, 400);
     return json({ status: "service_unavailable" }, 503);
   }
 }
@@ -83,7 +87,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const input = createCustomerInputSchema.parse(
       await readJsonWriteBody(request, 16_384),
     );
-    const customer = await createCustomer(databasePool(), input, {
+    const customer = await createCustomer(await getWorkspaceDatabasePool(principal), input, {
       actorId: principal.kind === "account" ? principal.accountId : undefined,
       correlationId,
     });

@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -24,13 +25,10 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
 } from "@/features/finance/spending-route-support";
 import { hasPermission } from "@/platform/auth/permissions";
 import { authenticateAdminRequest } from "@/platform/auth/server-auth";
-import { emailNotificationsEnabled } from "@/platform/config/email-env";
-import { scheduleEmailOutboxDispatch } from "@/platform/email/immediate-dispatch";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import { requestLogger } from "@/platform/logging/logger";
 import { safeMySqlErrorCode } from "@/platform/logging/mysql-error-code";
@@ -63,19 +61,16 @@ export async function POST(
     const canUseAccountLedger =
       hasPermission(principal, "finance.accounts.read") &&
       hasPermission(principal, "finance.accounts.write");
-    const shouldNotify = emailNotificationsEnabled();
     const result = await realizeRecurringExpensePlan(
-      spendingDatabasePool(),
+      await getWorkspaceDatabasePool(principal),
       id,
       input,
       {
         actorId: spendingActorId(principal),
         canMutateAccountLedger: canUseAccountLedger,
         correlationId,
-        emailNotificationsEnabled: shouldNotify,
       },
     );
-    if (shouldNotify) scheduleEmailOutboxDispatch(correlationId);
     return spendingJson(result, 201);
   } catch (error) {
     if (

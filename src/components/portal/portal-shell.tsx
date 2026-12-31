@@ -2,15 +2,19 @@ import Link from "next/link";
 
 import { PortalNavigation } from "@/components/portal/portal-navigation";
 import type { PermissionPrincipal } from "@/platform/auth/permissions";
+import { WorkspaceProvider } from "./workspace-context";
+import { primaryWorkspace, type WorkspaceIdentity } from "@/platform/workspaces/identity";
 
 type PortalShellProps = Readonly<{
   children: React.ReactNode;
-  principal: PermissionPrincipal & Readonly<{ displayName: string; email: string }>;
+  principal: PermissionPrincipal & Readonly<{ displayName: string; email: string; workspace?: WorkspaceIdentity }>;
+  manageWorkspaces?: boolean;
 }>;
 
-export function PortalShell({ children, principal }: PortalShellProps) {
+export function PortalShell({ children, principal, manageWorkspaces }: PortalShellProps) {
+  const workspace = principal.workspace ?? primaryWorkspace;
   return (
-    <>
+    <WorkspaceProvider workspace={workspace}>
       <a className="skip-link" href="#ana-icerik">
         Ana içeriğe geç
       </a>
@@ -25,16 +29,17 @@ export function PortalShell({ children, principal }: PortalShellProps) {
             <span className="ledger-brand-mark" aria-hidden="true">PP</span>
             <span>
               <strong>Portal Pusula</strong>
-              <small>Operasyon merkezi</small>
+              <small>{workspace.displayName}</small>
             </span>
           </Link>
 
           <div className="ledger-workspace">
             <span>Çalışma alanı</span>
-            <strong>Mühendis Kafası</strong>
+            <strong>{workspace.displayName}</strong>
           </div>
 
           <PortalNavigation principal={principal} />
+          {manageWorkspaces ? <Link className="workspace-management-link" href="/isletmeler">İşletmeler</Link> : null}
 
           <div className="ledger-rail-footer">
             <span className="connection-dot" aria-hidden="true" />
@@ -49,6 +54,6 @@ export function PortalShell({ children, principal }: PortalShellProps) {
           {children}
         </main>
       </div>
-    </>
+    </WorkspaceProvider>
   );
 }

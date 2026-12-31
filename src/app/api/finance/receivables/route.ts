@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -7,13 +8,11 @@ import {
 } from "@/features/finance";
 import { hasPermission } from "@/platform/auth/permissions";
 import { authenticateAdminRequest } from "@/platform/auth/server-auth";
-import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
-import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const FILTERS = new Set(["projectId"]);
+const FILTERS = new Set(["customerId", "projectId"]);
 
 function json(body: unknown, status = 200): NextResponse {
   const response = NextResponse.json(body, { status });
@@ -46,7 +45,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       Object.fromEntries(request.nextUrl.searchParams),
     );
     const result = await listFinanceReceivables(
-      getPlatformDatabasePool(getDatabaseProbeEnvironment()),
+      await getWorkspaceDatabasePool(principal),
       filters,
     );
     if (hasPermission(principal, "finance.accounts.read")) return json(result);

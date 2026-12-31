@@ -208,3 +208,5 @@ describe("daily plan API", () => {
     expect(body).not.toContain("database-sql-sentinel");
   });
 });
+
+vi.mock("server-only", () => ({}));

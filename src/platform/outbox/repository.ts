@@ -24,6 +24,7 @@ const MAX_OUTBOX_BATCH_SIZE = 25;
 const MAX_LEASE_DURATION_MS = 60_000;
 const MAX_EVENT_TYPE_LENGTH = 128;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 191;
+const MAX_PRIORITY_IDEMPOTENCY_KEY_PREFIX_LENGTH = 64;
 
 export type OutboxErrorCode =
   | "delivery_failed"
@@ -191,6 +192,10 @@ export type ClaimOutboxEventsInput = Readonly<{
   clock: Clock;
   leaseDurationMs: number;
   leaseOwner: string;
+  priorityEventType?: string;
+  priorityIdempotencyKeyPrefix?: string;
+  eventTypes?: readonly string[];
+  excludedEventTypes?: readonly string[];
 }>;
 
 async function claimOutboxEventsOnce(
@@ -199,6 +204,18 @@ async function claimOutboxEventsOnce(
 ): Promise<ClaimedOutboxEvent[]> {
   assertClaimLimits(input.batchSize, input.leaseDurationMs);
   assertCanonicalAsciiKey(input.leaseOwner, 128);
+  if (input.priorityEventType !== undefined) assertCanonicalAsciiKey(input.priorityEventType, MAX_EVENT_TYPE_LENGTH);
+  if (input.priorityIdempotencyKeyPrefix !== undefined) {
+    assertCanonicalAsciiKey(input.priorityIdempotencyKeyPrefix, MAX_PRIORITY_IDEMPOTENCY_KEY_PREFIX_LENGTH);
+  }
+  for (const types of [input.eventTypes, input.excludedEventTypes]) {
+    if (types === undefined) continue;
+    if (types.length < 1 || types.length > 25 || new Set(types).size !== types.length) throw new Error("Outbox event selection is invalid.");
+    for (const type of types) assertCanonicalAsciiKey(type, MAX_EVENT_TYPE_LENGTH);
+  }
+  const eventFilters = `${input.eventTypes === undefined ? "" : ` AND event_type IN (${input.eventTypes.map(() => "?").join(",")})`}
+    ${input.excludedEventTypes === undefined ? "" : ` AND event_type NOT IN (${input.excludedEventTypes.map(() => "?").join(",")})`}`;
+  const eventParameters = [...(input.eventTypes ?? []), ...(input.excludedEventTypes ?? [])];
   const now = input.clock.now();
   const nowUtc = toUtcDateTime6(now);
   const leaseExpiresAtUtc = toUtcDateTime6(
@@ -215,12 +232,18 @@ async function claimOutboxEventsOnce(
            (status IN ('pending', 'retry') AND available_at_utc <= ?)
            OR (status = 'leased' AND lease_expires_at_utc <= ?)
          )
+         ${eventFilters}
        ORDER BY
+         ${input.priorityEventType === undefined ? "" : "CASE WHEN event_type = ? THEN 0 ELSE 1 END,"}
+         ${input.priorityIdempotencyKeyPrefix === undefined ? "" : "CASE WHEN LEFT(idempotency_key, CHAR_LENGTH(?)) = ? THEN 0 ELSE 1 END,"}
+         ${input.priorityIdempotencyKeyPrefix === undefined ? "" : "CASE WHEN LEFT(idempotency_key, CHAR_LENGTH(?)) = ? THEN created_at_utc ELSE NULL END DESC,"}
          CASE WHEN status = 'leased' THEN lease_expires_at_utc ELSE available_at_utc END,
          id
        LIMIT ${input.batchSize}
        FOR UPDATE`,
-      [nowUtc, nowUtc],
+      [nowUtc, nowUtc, ...eventParameters, ...(input.priorityEventType === undefined ? [] : [input.priorityEventType]),
+        ...(input.priorityIdempotencyKeyPrefix === undefined ? [] : [input.priorityIdempotencyKeyPrefix, input.priorityIdempotencyKeyPrefix,
+          input.priorityIdempotencyKeyPrefix, input.priorityIdempotencyKeyPrefix])],
     );
 
     const claims: ClaimedOutboxEvent[] = [];
@@ -280,8 +303,9 @@ async function claimOutboxEventsOnce(
        WHERE status = 'leased'
          AND lease_expires_at_utc <= ?
          AND attempt_count >= max_attempts
+         ${eventFilters}
        LIMIT ${input.batchSize}`,
-      [nowUtc, nowUtc],
+      [nowUtc, nowUtc, ...eventParameters],
     );
 
     return claims;

@@ -18,7 +18,7 @@ const customerId = "10000000-0000-4000-8000-000000000001";
 function agenda(): DailyAgenda {
   return {
     customers: [
-      { code: "ATLAS", id: customerId, name: "Atlas <Makina>" },
+      { code: "ATLAS", hasActiveContract: false, id: customerId, name: "Atlas <Makina>" },
     ],
     date: "2026-09-02",
     items: [
@@ -86,7 +86,7 @@ describe("daily agenda customer exports", () => {
     expect(output).not.toContain("Uzun müşteri görevini görüş");
     expect(output).not.toContain("45 dk");
     expect(output).not.toContain("Atlas <Makina>");
-    expect(output).toContain("2026-09-01 – 2026-09-30");
+    expect(output).toContain("01.09.2026 - 30.09.2026");
   });
 
   it("fails closed if a repository result crosses the requested customer scope", () => {
@@ -106,6 +106,70 @@ describe("daily agenda customer exports", () => {
     expect(() => buildDailyAgendaPrintHtml(contaminated, customerId)).toThrow(
       "Calendar customer scope is invalid.",
     );
+  });
+
+  it("lays out all dates of a six-week month in Monday-first order", () => {
+    const source = agenda();
+    const output = buildDailyAgendaPrintHtml({
+      ...source,
+      items: [],
+      date: "2026-03-01",
+      range: { startDate: "2026-03-01", endDate: "2026-03-31" },
+    }, customerId);
+    expect(output.match(/data-date=/gu)).toHaveLength(31);
+    expect(output).toContain('class="month-grid six-weeks"');
+    expect(output).toContain('data-date="2026-03-31"');
+    expect(output.indexOf("Pazartesi</span>")).toBeLessThan(output.indexOf("Pazar</span>"));
+    expect(output).toContain("Seçilen dönemde plan kaydı bulunmuyor.");
+    expect(output).toContain("Atlas &lt;Makina&gt;");
+  });
+
+  it("retains every visit in dense programs and escapes locations in all projections", () => {
+    const source = agenda();
+    const items = Array.from({ length: 13 }, (_, index) => ({
+      ...source.items[0],
+      visitId: `dense-${index}`,
+      locationLabel: index === 0 ? '<img src=x onerror="alert(1)">' : `Şube ${index}`,
+    }));
+    const output = buildDailyAgendaPrintHtml({ ...source, items }, customerId);
+    expect(output).toContain("13 ziyaret</span>");
+    expect(output).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+    expect(output).not.toContain("<img");
+    expect(output).not.toContain("<script");
+    for (const item of items) {
+      expect(output.split(`data-detail-visit-id="${item.visitId}"`)).toHaveLength(2);
+    }
+  });
+
+  it("prints a week spanning two years without changing or losing dates", () => {
+    const source = agenda();
+    const output = buildDailyAgendaPrintHtml({
+      ...source, view: "week",
+      items: [{ ...source.items[0], committedOn: "2027-01-01" }],
+      range: { startDate: "2026-12-28", endDate: "2027-01-03" },
+    }, customerId);
+    expect(output.match(/data-date=/gu)).toHaveLength(7);
+    expect(output).toContain('datetime="2027-01-01"');
+    expect(output).toContain("ARALIK 2026 - OCAK 2027");
+    expect(output).toContain("HAFTALIK ZİYARET PROGRAMI");
+  });
+
+  it("keeps only shareable visit statuses in print and identifies makeup visits", () => {
+    const source = agenda();
+    const output = buildDailyAgendaPrintHtml({
+      ...source,
+      items: [
+        source.items[0],
+        { ...source.items[0], visitId: "makeup", resolutionStatus: "makeup_pending" },
+        { ...source.items[0], visitId: "completed", resolutionStatus: "completed", locationLabel: "Private completed location" },
+        { ...source.items[0], visitId: "cancelled", resolutionStatus: "cancelled_by_agreement", locationLabel: "Private cancelled location" },
+      ],
+    }, customerId);
+    expect(output).toContain("Telafi ziyareti");
+    expect(output).toContain("2 ZİYARET");
+    expect(output).not.toContain("Private completed location");
+    expect(output).not.toContain("Private cancelled location");
+    expect(output).not.toContain("Tüm kayıtlar planlanan müşteri ziyaretidir.");
   });
 
   it("limits customer output to the exact selected location without disclosing another location", () => {

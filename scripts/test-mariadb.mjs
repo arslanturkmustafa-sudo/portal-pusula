@@ -5,11 +5,18 @@ import path from "node:path";
 import { mkdtemp, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
+const customerAccessOnly = process.argv.length === 3 && process.argv[2] === "--customer-access";
+const receivableRegenerationOnly = process.argv.length === 3 && process.argv[2] === "--receivable-regeneration";
+const multipleDailyVisitsOnly = process.argv.length === 3 && process.argv[2] === "--multiple-daily-visits";
+const salesOnly = process.argv.length === 3 && process.argv[2] === "--sales";
+const pushOnly = process.argv.length === 3 && process.argv[2] === "--push";
+const taskAssignmentOnly = process.argv.length === 3 && process.argv[2] === "--task-assignment";
+const workspacesOnly = process.argv.length === 3 && process.argv[2] === "--workspaces";
 const bypusulaAuto = process.argv.length === 3 && process.argv[2] === "--bypusula-auto";
 const bypusulaOnly = bypusulaAuto || (process.argv.length === 3 && process.argv[2] === "--bypusula");
 const projectAccessOnly = process.argv.length === 3 && process.argv[2] === "--project-access";
-if (process.argv.length > 2 && !bypusulaOnly && !projectAccessOnly) {
-  throw new Error("Supported arguments: --bypusula, --bypusula-auto, --project-access");
+if (process.argv.length > 2 && !bypusulaOnly && !projectAccessOnly && !workspacesOnly && !taskAssignmentOnly && !customerAccessOnly && !receivableRegenerationOnly && !multipleDailyVisitsOnly && !salesOnly && !pushOnly) {
+  throw new Error("Supported arguments: --bypusula, --bypusula-auto, --project-access, --workspaces, --task-assignment, --customer-access, --receivable-regeneration, --multiple-daily-visits, --sales, --push");
 }
 // Disposable checks never read Docker login credentials or user contexts.
 const dockerConfigDirectory = await mkdtemp(path.join(tmpdir(), "portal-mariadb-docker-"));
@@ -187,13 +194,34 @@ try {
     }),
   );
 
-  if (projectAccessOnly) {
+  if (pushOnly) {
+    await runIntegrationFile("mariadb-push.test.ts", publishedPort);
+  } else if (salesOnly) {
+    await runIntegrationFile("mariadb-sales.test.ts", publishedPort);
+  } else if (multipleDailyVisitsOnly) {
+    await runIntegrationFile("mariadb-multiple-daily-visits.test.ts", publishedPort);
+  } else if (receivableRegenerationOnly) {
+    await runIntegrationFile("mariadb-receivable-regeneration.test.ts", publishedPort);
+  } else if (customerAccessOnly) {
+    await runIntegrationFile("mariadb-customer-access.test.ts", publishedPort);
+  } else if (taskAssignmentOnly) {
+    await runIntegrationFile("mariadb-task-assignment.test.ts", publishedPort);
+  } else if (workspacesOnly) {
+    console.log("Running independent workspace database and request isolation tests...");
+    await runIntegrationFile("mariadb-workspaces.test.ts", publishedPort);
+  } else if (projectAccessOnly) {
     console.log("Running only project access persistence and isolation tests...");
     await runIntegrationFile("mariadb-project-access.test.ts", publishedPort);
+  console.log("Running independent workspace database and request isolation tests...");
+  await runIntegrationFile("mariadb-workspaces.test.ts", publishedPort);
   } else if (bypusulaOnly) {
     console.log("Running only ByPusula transfer persistence tests...");
     await runIntegrationFile(bypusulaAuto ? "mariadb-bypusula-auto-sync.test.ts" : "mariadb-bypusula-transfer.test.ts", publishedPort);
   } else {
+  // This scenario validates the guarded 0034 -> 0035 upgrade from an empty
+  // disposable database. The clean-bundle suite resets its known tables next.
+  console.log("Running sales pipeline persistence and isolation tests...");
+  await runIntegrationFile("mariadb-sales.test.ts", publishedPort);
   console.log("Running migration correctness tests against disposable MariaDB...");
   await runIntegrationFile(
     "mariadb-phpmyadmin-bundle.test.ts",

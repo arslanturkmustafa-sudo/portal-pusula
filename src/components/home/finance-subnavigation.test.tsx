@@ -35,6 +35,8 @@ describe("FinanceSubnavigation", () => {
       .toHaveAttribute("href", "/finans/raporlar");
     expect(within(navigation).getByRole("link", { name: "Ortaklık hesabı" }))
       .toHaveAttribute("href", "/finans/ortaklik");
+    expect(within(navigation).getByRole("link", { name: "Ekstreler" }))
+      .toHaveAttribute("href", "/finans/ekstreler");
     expect(within(navigation).getByRole("link", { name: "Giderler" }))
       .toHaveAttribute("aria-current", "page");
     expect(within(navigation).getByRole("link", { name: "Alacaklar" }))

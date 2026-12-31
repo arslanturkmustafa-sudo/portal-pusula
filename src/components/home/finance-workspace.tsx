@@ -11,6 +11,10 @@ import {
 
 import { redirectToPortalLogin as redirectToLogin } from "@/platform/navigation/portal-return-path";
 import { RecordLifecycleControls } from "@/components/portal/record-lifecycle-controls";
+import { CustomerStatement } from "./customer-statement";
+import { CustomerBillingWorkspace } from "./customer-billing-workspace";
+import { addMoney } from "@/features/finance/money";
+import styles from "./finance-workspace.module.css";
 
 type FinanceAction = "collection" | "generate" | "opening";
 type LoadState = "error" | "loading" | "ready";
@@ -111,6 +115,7 @@ type FinanceWorkspaceProps = Readonly<{
     canWriteReceivables: boolean;
   }>;
   customers: readonly FinanceCustomer[];
+  initialCustomerId?: string;
   live: boolean;
   projects?: readonly FinanceProject[];
 }>;
@@ -289,6 +294,10 @@ function statusLabel(status: ReceivableStatus): string {
   }[status];
 }
 
+function isVoidedReceivable(receivable: Receivable): boolean {
+  return receivable.status === "voided" || receivable.recordState === "voided";
+}
+
 function formValue(fields: FormData, name: string): string {
   const value = fields.get(name);
   return typeof value === "string" ? value.trim() : "";
@@ -315,11 +324,13 @@ function financeWriteErrorMessage(status: string | undefined): string {
 
 async function fetchReceivablePayload(
   projectFilter: string,
+  customerFilter: string,
   signal?: AbortSignal,
 ): Promise<ReceivablePayload | null> {
-  const query = projectFilter === "all"
-    ? ""
-    : `?projectId=${encodeURIComponent(projectFilter)}`;
+  const filters = new URLSearchParams();
+  if (projectFilter !== "all") filters.set("projectId", projectFilter);
+  if (customerFilter !== "all") filters.set("customerId", customerFilter);
+  const query = filters.size === 0 ? "" : `?${filters}`;
   const response = await fetch(`/api/finance/receivables${query}`, {
     cache: "no-store",
     credentials: "same-origin",
@@ -337,6 +348,7 @@ export function FinanceWorkspace({
   accounts = [],
   capabilities = fullFinanceCapabilities,
   customers,
+  initialCustomerId,
   live,
   projects = [],
 }: FinanceWorkspaceProps) {
@@ -356,6 +368,9 @@ export function FinanceWorkspace({
   const [contractLoadState, setContractLoadState] =
     useState<LoadState>("ready");
   const [projectFilter, setProjectFilter] = useState("all");
+  const [customerFilter, setCustomerFilter] = useState(initialCustomerId ?? "all");
+  const [sourceFilter, setSourceFilter] = useState("all");
+  const [showVoidedReceivables, setShowVoidedReceivables] = useState(false);
   const [loadRevision, setLoadRevision] = useState(0);
   const pendingWrite = useRef<Readonly<{
     fingerprint: string;
@@ -376,9 +391,9 @@ export function FinanceWorkspace({
   useEffect(() => {
     if (!live) return;
     const controller = new AbortController();
-    void fetchReceivablePayload(projectFilter, controller.signal)
+    void fetchReceivablePayload(projectFilter, customerFilter, controller.signal)
       .then((nextPayload) => {
-        if (nextPayload === null) return;
+        if (nextPayload === null || controller.signal.aborted) return;
         setPayload({
           receivables: nextPayload.receivables ?? [],
           summary: { ...emptySummary, ...nextPayload.summary },
@@ -386,11 +401,12 @@ export function FinanceWorkspace({
         setLoadState("ready");
       })
       .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return;
+        setPayload({ receivables: [], summary: emptySummary });
         setLoadState("error");
       });
     return () => controller.abort();
-  }, [live, projectFilter, loadRevision]);
+  }, [live, projectFilter, customerFilter, loadRevision]);
 
   useEffect(() => {
     if (!live || activeAction !== "generate" || generateCustomerId === "") return;
@@ -406,6 +422,7 @@ export function FinanceWorkspace({
         return (await response.json()) as { contracts?: ContractOption[] };
       })
       .then((contractPayload) => {
+        if (controller.signal.aborted) return;
         setContractOptions(contractPayload.contracts ?? []);
         setContractLoadState("ready");
       })
@@ -417,9 +434,34 @@ export function FinanceWorkspace({
     return () => controller.abort();
   }, [activeAction, generateCustomerId, live]);
 
+  const scopedReceivables = useMemo(
+    () => loadState !== "ready" ? [] : payload.receivables.filter((item) =>
+      (customerFilter === "all" || item.customerId === customerFilter) &&
+      (projectFilter === "all" || item.projectId === projectFilter)),
+    [payload.receivables, loadState, customerFilter, projectFilter],
+  );
+  const activeReceivables = scopedReceivables.filter((item) => !isVoidedReceivable(item));
+  const visibleReceivables = activeReceivables.filter((item) => sourceFilter === "all" || item.sourceType === sourceFilter);
+  const voidedReceivables = scopedReceivables.filter((item) => isVoidedReceivable(item) &&
+    (sourceFilter === "all" || item.sourceType === sourceFilter));
+  const selectedCustomerName = customers.find((item) => item.id === customerFilter)?.name
+    ?? scopedReceivables[0]?.customerName ?? "Seçilen firma";
+  const actionCustomers = customerFilter === "all" ? customers : customers.filter((item) => item.id === customerFilter);
+  const scopeSummary = useMemo(() => {
+    if (live || (customerFilter === "all" && projectFilter === "all")) return payload.summary;
+    const active = scopedReceivables.filter((item) => !isVoidedReceivable(item));
+    const sum = (items: readonly Receivable[], field: "outstandingAmount" | "collectedAmount") => items.reduce((total, item) => addMoney(total, item[field]), "0.0000");
+    return {
+      outstanding: sum(active, "outstandingAmount"),
+      overdue: sum(active.filter((item) => item.status === "overdue"), "outstandingAmount"),
+      dueThisMonth: sum(active.filter((item) => item.dueOn.startsWith(currentIstanbulMonth())), "outstandingAmount"),
+      collectedThisMonth: active.flatMap((item) => item.collections ?? []).filter((item) => item.collectedOn.startsWith(currentIstanbulMonth()))
+        .reduce((total, item) => addMoney(total, item.entryType === "reversal" ? `-${item.amount}` : item.amount), "0.0000"),
+    };
+  }, [live, customerFilter, projectFilter, payload.summary, scopedReceivables]);
   const collectableReceivables = useMemo(
-    () => payload.receivables.filter((item) => item.status !== "paid"),
-    [payload.receivables],
+    () => scopedReceivables.filter((item) => item.status !== "paid" && !isVoidedReceivable(item)),
+    [scopedReceivables],
   );
 
   const activeAccounts = useMemo(
@@ -454,12 +496,17 @@ export function FinanceWorkspace({
   );
 
   function openAction(action: FinanceAction) {
+    if (customerFilter !== "all") {
+      if (action === "opening") selectOpeningCustomer(customerFilter);
+      if (action === "generate") selectGenerateCustomer(customerFilter);
+    }
     setActiveAction((current) => (current === action ? null : action));
     setSaveState("idle");
     setSaveMessage("");
   }
 
   function selectGenerateCustomer(customerId: string) {
+    if (customerId === generateCustomerId) return;
     setGenerateCustomerId(customerId);
     setContractOptions([]);
     setContractLoadState(live && customerId !== "" ? "loading" : "ready");
@@ -518,7 +565,10 @@ export function FinanceWorkspace({
         setSaveMessage(financeWriteErrorMessage(failure.status));
         return;
       }
-      const nextPayload = await fetchReceivablePayload(projectFilter);
+      const writeResult = endpoint === "/api/finance/receivables/generate"
+        ? await response.json() as { created?: boolean }
+        : null;
+      const nextPayload = await fetchReceivablePayload(projectFilter, customerFilter);
       if (nextPayload === null) return;
       setPayload({
         receivables: nextPayload.receivables ?? [],
@@ -527,7 +577,9 @@ export function FinanceWorkspace({
       setLoadState("ready");
       if (idempotent) pendingWrite.current = null;
       setSaveState("success");
-      setSaveMessage("Kayıt tamamlandı; alacak tablosu güncellendi.");
+      setSaveMessage(writeResult?.created === false
+        ? "Bu sözleşmenin seçilen ayına ait geçerli bir alacak zaten mevcut."
+        : "Kayıt tamamlandı; alacak tablosu güncellendi.");
       setActiveAction(null);
     } catch {
       setSaveState("error");
@@ -576,14 +628,14 @@ export function FinanceWorkspace({
     tone?: "attention" | "positive";
     value: string;
   }>[] = [
-    { key: "outstanding", label: "Toplam açık", value: payload.summary.outstanding },
-    { key: "overdue", label: "Geciken", tone: "attention", value: payload.summary.overdue },
-    { key: "dueThisMonth", label: "Bu ay beklenen", value: payload.summary.dueThisMonth },
+    { key: "outstanding", label: "Toplam açık", value: scopeSummary.outstanding },
+    { key: "overdue", label: "Geciken", tone: "attention", value: scopeSummary.overdue },
+    { key: "dueThisMonth", label: "Bu ay beklenen", value: scopeSummary.dueThisMonth },
     {
       key: "collectedThisMonth",
       label: "Bu ay tahsil edilen",
       tone: "positive",
-      value: payload.summary.collectedThisMonth,
+      value: scopeSummary.collectedThisMonth,
     },
   ];
 
@@ -635,7 +687,7 @@ export function FinanceWorkspace({
         {summaryItems.map((item) => (
           <div className={item.tone ? `is-${item.tone}` : undefined} key={item.key}>
             <span>{item.label}</span>
-            <strong>{loadState === "loading" ? "—" : formatMoney(item.value)}</strong>
+            <strong>{loadState !== "ready" ? "—" : formatMoney(item.value)}</strong>
           </div>
         ))}
       </section>
@@ -653,7 +705,7 @@ export function FinanceWorkspace({
             </h3>
             <p>
               {activeAction === "generate"
-                ? "Seçilen sözleşme ve hizmet ayı için hakedişi bir kez üretir; vade, sözleşmedeki ödeme gününe göre izleyen ayda oluşur."
+                ? "Seçilen sözleşme ve hizmet ayı için alacak oluşturur. Önceki kayıt geçersiz kılındıysa ay yeniden oluşturulabilir; vade, sözleşmedeki ödeme gününe göre izleyen ayda oluşur."
                 : activeAction === "opening"
                   ? "Sisteme başlamadan önce doğmuş açık bakiyeyi kaydeder."
                   : "Ödemenin tamamını veya bir bölümünü açık alacağa işler."}
@@ -671,7 +723,7 @@ export function FinanceWorkspace({
                   onChange={(event) => selectGenerateCustomer(event.target.value)}
                 >
                   <option value="">Müşteri seçin</option>
-                  {customers.map((customer) => (
+                  {actionCustomers.map((customer) => (
                     <option key={customer.id} value={customer.id}>{customer.name}</option>
                   ))}
                 </select>
@@ -731,7 +783,7 @@ export function FinanceWorkspace({
                   onChange={(event) => selectOpeningCustomer(event.target.value)}
                 >
                   <option value="">Müşteri seçin</option>
-                  {customers.map((customer) => (
+                  {actionCustomers.map((customer) => (
                     <option key={customer.id} value={customer.id}>{customer.name}</option>
                   ))}
                 </select>
@@ -870,16 +922,33 @@ export function FinanceWorkspace({
         </p>
       ) : null}
 
-      {financeProjects.length > 0 ? (
-        <div className="finance-receivable-toolbar">
+        <div className={`finance-receivable-toolbar ${styles.toolbar}`}>
+          <label>
+            <span>Firma cari hesabı</span>
+            <select aria-label="Alacak firma filtresi" value={customerFilter} disabled={saveState === "saving"} onChange={(event) => {
+              setLoadState(live ? "loading" : "ready");
+              setCustomerFilter(event.target.value);
+              setShowVoidedReceivables(false);
+              setActiveAction(null);
+              setSaveMessage("");
+            }}>
+              <option value="all">Tüm firmalar</option>
+              {customerFilter !== "all" && !customers.some((item) => item.id === customerFilter) ? <option value={customerFilter}>{selectedCustomerName}</option> : null}
+              {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
+            </select>
+          </label>
+          {financeProjects.length > 0 ? (
           <label>
             <span>Tablodaki proje</span>
             <select
               aria-label="Alacak proje filtresi"
+              disabled={saveState === "saving"}
               value={projectFilter}
               onChange={(event) => {
-                setLoadState("loading");
+                setLoadState(live ? "loading" : "ready");
                 setProjectFilter(event.target.value);
+                setShowVoidedReceivables(false);
+                setActiveAction(null);
               }}
             >
               <option value="all">Tüm projeler</option>
@@ -890,9 +959,24 @@ export function FinanceWorkspace({
               ))}
             </select>
           </label>
-          <span>Özet ve kayıtlar seçilen projeye göre birlikte güncellenir.</span>
+          ) : null}
+          <span>Özet ve kayıtlar seçilen firma ve projeye göre birlikte güncellenir.</span>
         </div>
-      ) : null}
+
+      {customerFilter !== "all" ? <CustomerStatement customerId={customerFilter} customerName={selectedCustomerName} receivables={scopedReceivables} state={loadState} canReadAccounts={capabilities.canReadAccounts} /> : null}
+      {live && customerFilter !== "all" ? <CustomerBillingWorkspace customerId={customerFilter} customerName={selectedCustomerName} /> : null}
+
+      <div className={`finance-receivable-toolbar ${styles.toolbar}`}>
+        <label>
+          <span>Alacak türü</span>
+          <select aria-label="Alacak türü" value={sourceFilter} onChange={(event) => setSourceFilter(event.target.value)}>
+            <option value="all">Tüm alacaklar</option>
+            <option value="opening_balance">Geçmiş alacaklar</option>
+            <option value="contract_month">Aylık hizmet alacakları</option>
+          </select>
+        </label>
+        <span>Alacak türü aşağıdaki alacak listelerini süzer; cari özet ve tahsilat dökümü tüm türleri kapsar.</span>
+      </div>
 
       <div className="finance-table-wrap">
         <table className="finance-table" aria-label="Alacak ve tahsilat kayıtları">
@@ -909,7 +993,7 @@ export function FinanceWorkspace({
             </tr>
           </thead>
           <tbody>
-            {payload.receivables.map((receivable) => (
+            {visibleReceivables.map((receivable) => (
               <tr key={receivable.id}>
                 <td data-label="Müşteri">
                   <strong>{receivable.customerName}</strong>
@@ -983,11 +1067,14 @@ export function FinanceWorkspace({
                 </td>
               </tr>
             ))}
-            {payload.receivables.length === 0 ? (
+            {visibleReceivables.length === 0 ? (
               <tr>
                 <td className="empty-row" colSpan={8}>
                   {loadState === "loading"
                     ? "Alacak kayıtları yükleniyor…"
+                    : loadState === "error" ? "Alacak kayıtları görüntülenemiyor."
+                    : sourceFilter !== "all" ? "Seçilen türde alacak kaydı yok."
+                    : voidedReceivables.length > 0 ? "Geçerli alacak kaydı yok. Ayı oluşturarak veya geçmiş alacak ekleyerek başlayın."
                     : "Henüz alacak kaydı yok. Ayı oluşturarak veya geçmiş alacak ekleyerek başlayın."}
                 </td>
               </tr>
@@ -995,6 +1082,74 @@ export function FinanceWorkspace({
           </tbody>
         </table>
       </div>
+      <section className={styles.voidedRecords} aria-label="Geçersiz alacak kayıtları">
+        <button
+          className="text-action"
+          type="button"
+          aria-expanded={showVoidedReceivables}
+          aria-controls="voided-receivables"
+          onClick={() => setShowVoidedReceivables((current) => !current)}
+        >
+          Geçersiz kayıtlar ({voidedReceivables.length})
+        </button>
+        {showVoidedReceivables ? (
+          <div id="voided-receivables">
+            <p>Bu kayıtlar ana alacak listesinde ve finansal toplamlarda yer almaz. Gerekçeleri ve işlem geçmişleri burada saklanır.</p>
+            <div className="finance-table-wrap">
+              <table className="finance-table" aria-label="Geçersiz alacak kayıtları">
+                <thead>
+                  <tr>
+                    <th scope="col">Müşteri</th>
+                    <th scope="col">Proje</th>
+                    <th scope="col">Dönem</th>
+                    <th scope="col">Vade</th>
+                    <th scope="col">Eski tutar</th>
+                    <th scope="col">Geçersiz kılma gerekçesi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {voidedReceivables.map((receivable) => (
+                    <tr key={receivable.id}>
+                      <td data-label="Müşteri">
+                        <strong>{receivable.customerName}</strong>
+                        <small>{receivable.description}</small>
+                        <RecordLifecycleControls
+                          canReadHistory={capabilities.canReadAudit}
+                          entityId={receivable.id}
+                          entityLabel={`${receivable.customerName} · ${receivable.description}`}
+                          entityType="receivable"
+                        />
+                        {receivable.collections?.map((collection) => (
+                          <div key={collection.id}>
+                            <small>
+                              {collection.entryType === "reversal" ? "Tahsilat ters kaydı" : "Tahsilat"}
+                              {` · ${formatDate(collection.collectedOn)} · ${formatMoney(collection.amount)}`}
+                            </small>
+                            <RecordLifecycleControls
+                              canReadHistory={capabilities.canReadAudit}
+                              entityId={collection.id}
+                              entityLabel={`${receivable.customerName} tahsilatı`}
+                              entityType="receivable_collection"
+                            />
+                          </div>
+                        ))}
+                      </td>
+                      <td data-label="Proje">{receivable.projectName ?? "Proje atanmamış"}</td>
+                      <td data-label="Dönem">{formatPeriod(receivable.periodMonth)}</td>
+                      <td data-label="Vade">{formatDate(receivable.dueOn)}</td>
+                      <td data-label="Eski tutar">{formatMoney(receivable.totalAmount)}</td>
+                      <td data-label="Geçersiz kılma gerekçesi">{receivable.voidReason ?? "Gerekçe kaydedilmemiş."}</td>
+                    </tr>
+                  ))}
+                  {voidedReceivables.length === 0 ? (
+                    <tr><td className="empty-row" colSpan={6}>Seçilen filtrelerde geçersiz alacak kaydı yok.</td></tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
+      </section>
     </section>
   );
 }

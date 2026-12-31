@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import type { Pool } from "mysql2/promise";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -57,6 +57,7 @@ const task = {
 
 const customer = {
   code: "ONCU",
+  hasActiveContract: true,
   id: "10000000-0000-4000-8000-000000000001",
   name: "Öncü Üretim",
 };
@@ -73,7 +74,13 @@ describe("daily agenda service", () => {
     mocks.listDailyPlanTasks.mockResolvedValue([task]);
   });
 
-  it("returns the validated daily range with repository items in one UTC transaction", async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("loads the viewed range and current Istanbul contract date in one UTC transaction", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-28T21:30:00Z"));
     const pool = {} as Pool;
 
     await expect(getDailyAgenda(pool, "2026-09-02", "day", true)).resolves.toEqual({
@@ -96,6 +103,7 @@ describe("daily agenda service", () => {
     );
     expect(mocks.listDailyPlanCustomerOptions).toHaveBeenCalledWith(
       expect.anything(),
+      "2026-11-29",
     );
     expect(mocks.listDailyPlanTasks).toHaveBeenCalledWith(
       expect.anything(),

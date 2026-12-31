@@ -1,5 +1,7 @@
+import { CUSTOMER_SCOPED_PERMISSIONS, type CustomerScope } from "./customer-access";
 import { PROJECT_SCOPED_PERMISSIONS, type ProjectScope } from "./project-access";
 import "server-only";
+import { cache } from "react";
 
 import { cookies, headers } from "next/headers";
 import type { NextRequest } from "next/server";
@@ -22,6 +24,8 @@ import { getAuthEnvironment } from "@/platform/config/auth-env";
 import { getAuthStorageMode } from "@/platform/config/auth-storage-mode";
 import { getDatabaseProbeEnvironment } from "@/platform/config/readiness-env";
 import { getPlatformDatabasePool } from "@/platform/database/mysql-platform";
+import { resolveWorkspace } from "@/platform/workspaces/registry";
+import type { WorkspaceIdentity } from "@/platform/workspaces/identity";
 
 type OwnerPrincipal = Readonly<{
   displayName: string;
@@ -30,7 +34,7 @@ type OwnerPrincipal = Readonly<{
   role: "owner";
 }>;
 
-export type AuthenticatedPrincipal = { projectIds?: ProjectScope } & (
+export type AuthenticatedPrincipal = { projectIds?: ProjectScope; customerIds?: CustomerScope; workspace?: WorkspaceIdentity } & (
   | (OwnerPrincipal & Readonly<{ kind: "development" }>)
   | (OwnerPrincipal & Readonly<{ kind: "legacy" }>)
   | Readonly<{
@@ -98,7 +102,8 @@ async function authenticateToken(
     }
 
     if (storageMode === "environment") return null;
-    const pool = getPlatformDatabasePool(getDatabaseProbeEnvironment());
+    const workspace = session.workspaceCode ? await resolveWorkspace(session.workspaceCode) : undefined;
+    const pool = getPlatformDatabasePool(workspace?.database ?? getDatabaseProbeEnvironment());
     const access = await validateAccountPrincipalSession(
       pool,
       session.accountId,
@@ -113,10 +118,12 @@ async function authenticateToken(
           kind: "account",
           passwordChangedAtUtc: access.account.passwordChangedAtUtc,
           projectIds: access.account.role === "owner" ? null : access.projectIds ?? null,
-          permissions: access.account.role === "owner" || access.projectIds == null
-            ? access.permissions
-            : access.permissions.filter((code) => PROJECT_SCOPED_PERMISSIONS.includes(code)),
+          customerIds: access.account.role === "owner" ? null : access.customerIds ?? null,
+          permissions: access.account.role === "owner" ? access.permissions : access.permissions.filter((code) =>
+            (access.projectIds == null || PROJECT_SCOPED_PERMISSIONS.includes(code)) &&
+            (access.customerIds == null || CUSTOMER_SCOPED_PERMISSIONS.includes(code))),
           role: access.account.role,
+          ...(workspace ? { workspace: { code: workspace.code, displayName: workspace.displayName } } : {}),
         }
       : null;
   } catch {
@@ -160,13 +167,15 @@ export async function isAdminAuthenticated(
     : (await authenticateAdminRequest(request)) !== null;
 }
 
-export async function authenticateCurrentPrincipal(): Promise<AuthenticatedPrincipal | null> {
+// Deduplicate layout/page/gate checks only within this server render. Each new
+// request still checks the database so revocations take effect immediately.
+export const authenticateCurrentPrincipal = cache(async (): Promise<AuthenticatedPrincipal | null> => {
   const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
   return authenticateToken(
     cookieStore.get(sessionCookieName())?.value ?? "",
     hostnameFromHostHeader(headerStore.get("host")),
   );
-}
+});
 
 export async function authenticateCurrentAdmin(): Promise<AuthenticatedAdmin | null> {
   const principal = await authenticateCurrentPrincipal();

@@ -1,3 +1,5 @@
+import { readUserCustomerScope, replaceUserCustomerScope } from "./customer-access-repository";
+import type { CustomerScope } from "@/platform/auth/customer-access";
 import { readUserProjectScope, replaceUserProjectScope } from "./project-access-repository";
 import type { ProjectScope } from "@/platform/auth/project-access";
 import "server-only";
@@ -15,6 +17,8 @@ import {
   createManagedUserInputSchema,
   type UpdateManagedUserInput,
   updateManagedUserInputSchema,
+  resetManagedUserPasswordInputSchema,
+  type ResetManagedUserPasswordInput,
 } from "@/features/account/user-management-validation";
 import {
   countUserAccounts,
@@ -31,6 +35,7 @@ import {
   updateUserAccountStatus,
 } from "@/features/account/repository";
 import { appendAuditEvent } from "@/platform/audit/repository";
+import { clearResetAccountLoginFailures } from "@/platform/auth/login-throttle";
 import {
   hashPassword,
   verifyAdminCredentials,
@@ -108,6 +113,7 @@ export type ValidatedAccountSession = Readonly<{
   account: UserAccount;
   permissions: readonly PermissionCode[];
   projectIds?: ProjectScope;
+  customerIds?: CustomerScope;
 }>;
 
 export type ManagedUser = Readonly<{
@@ -118,6 +124,7 @@ export type ManagedUser = Readonly<{
   id: string;
   permissions: readonly PermissionCode[];
   projectIds?: ProjectScope;
+  customerIds?: CustomerScope;
   role: UserAccount["role"];
   status: UserAccount["status"];
   updatedAtUtc: string;
@@ -149,6 +156,7 @@ function managedUser(
   account: UserAccount,
   permissions: readonly PermissionCode[],
   projectIds: ProjectScope = null,
+  customerIds: CustomerScope = null,
 ): ManagedUser {
   return {
     createdAtUtc: account.createdAtUtc,
@@ -158,6 +166,7 @@ function managedUser(
     id: account.id,
     permissions,
     projectIds,
+    customerIds,
     role: account.role,
     status: account.status,
     updatedAtUtc: account.updatedAtUtc,
@@ -171,7 +180,7 @@ export async function listManagedUsers(pool: Pool): Promise<readonly ManagedUser
       listAllUserPermissions(connection),
     ]);
     return Promise.all(accounts.map(async (account) =>
-      managedUser(account, permissions.get(account.id) ?? [], await readUserProjectScope(connection, account.id)),
+      managedUser(account, permissions.get(account.id) ?? [], await readUserProjectScope(connection, account.id), await readUserCustomerScope(connection, account.id)),
     ));
   });
 }
@@ -201,6 +210,7 @@ export async function createManagedUser(
       await insertUserAccount(connection, account);
       await replaceUserPermissions(connection, account.id, input.permissions, now);
       await replaceUserProjectScope(connection, account.id, input.projectIds === undefined ? [] : input.projectIds);
+      await replaceUserCustomerScope(connection, account.id, input.customerIds === undefined ? [] : input.customerIds);
       await appendAuditEvent(connection, {
         action: "account.member_created",
         actorId: context.actorId,
@@ -210,6 +220,7 @@ export async function createManagedUser(
           displayName: account.displayName,
           permissions: input.permissions,
           projectIds: input.projectIds === undefined ? [] : input.projectIds,
+          customerIds: input.customerIds === undefined ? [] : input.customerIds,
           role: account.role,
         },
         correlationId: context.correlationId,
@@ -217,7 +228,7 @@ export async function createManagedUser(
         entityType: "user_account",
         occurredAtUtc: now,
       });
-      return managedUser(account, input.permissions, input.projectIds === undefined ? [] : input.projectIds);
+      return managedUser(account, input.permissions, input.projectIds === undefined ? [] : input.projectIds, input.customerIds === undefined ? [] : input.customerIds);
     });
   } catch (error) {
     if (isDuplicateEntry(error)) throw new ManagedUserEmailConflictError();
@@ -261,6 +272,8 @@ export async function updateManagedUser(
     await replaceUserPermissions(connection, after.id, input.permissions, now);
     const projectIds = input.projectIds === undefined ? await readUserProjectScope(connection, after.id) : input.projectIds;
     await replaceUserProjectScope(connection, after.id, projectIds);
+    const customerIds = input.customerIds === undefined ? await readUserCustomerScope(connection, after.id) : input.customerIds;
+    await replaceUserCustomerScope(connection, after.id, customerIds);
     await appendAuditEvent(connection, {
       action: "account.member_access_updated",
       actorId: context.actorId,
@@ -269,6 +282,7 @@ export async function updateManagedUser(
         credentialVersion: after.credentialVersion,
         permissions: input.permissions,
         projectIds,
+        customerIds,
         status: after.status,
       },
       beforeSummary: {
@@ -280,7 +294,7 @@ export async function updateManagedUser(
       entityType: "user_account",
       occurredAtUtc: now,
     });
-    return managedUser(after, input.permissions, projectIds);
+    return managedUser(after, input.permissions, projectIds, customerIds);
   });
 }
 
@@ -292,6 +306,43 @@ async function accountSnapshot(
     account: await findUserAccountByEmail(connection, email),
     count: await countUserAccounts(connection),
   }));
+}
+
+export async function resetManagedUserPassword(
+  pool: Pool,
+  userAccountId: string,
+  rawInput: ResetManagedUserPasswordInput,
+  context: AccountWriteContext & Readonly<{ actorId: string; actorCredentialVersion: number; sessionSecret: string }>,
+): Promise<void> {
+  assertCanonicalUuid(userAccountId);
+  const input = resetManagedUserPasswordInputSchema.parse(rawInput);
+  const passwordHash = await hashPassword(input.newPassword);
+  const now = toUtcDateTime6(context.now ?? new Date());
+  await withUtcTransaction(pool, async connection => {
+    const actor = await findUserAccountForUpdate(connection, context.actorId);
+    if (actor?.role !== "owner" || actor.status !== "active" || actor.credentialVersion !== context.actorCredentialVersion) {
+      throw new AccountSessionInvalidError();
+    }
+    if (userAccountId === actor.id) throw new ManagedUserOwnerProtectedError();
+    const before = await findUserAccountForUpdate(connection, userAccountId);
+    if (!before) throw new ManagedUserNotFoundError();
+    if (before.role === "owner") throw new ManagedUserOwnerProtectedError();
+    if (before.status !== "active") throw new ManagedUserVersionConflictError();
+    const credentialVersion = before.credentialVersion + 1;
+    if (!(await updateUserAccountPassword(connection, {
+      id: before.id, passwordHash, credentialVersion,
+      expectedCredentialVersion: before.credentialVersion,
+      passwordChangedAtUtc: now, updatedAtUtc: now,
+    }))) throw new ManagedUserVersionConflictError();
+    await clearResetAccountLoginFailures(connection, before.email, context.sessionSecret);
+    await appendAuditEvent(connection, {
+      action: "account.member_password_reset", actorId: actor.id, actorType: "user",
+      beforeSummary: { credentialVersion: before.credentialVersion },
+      afterSummary: { credentialVersion, passwordChangedAtUtc: now },
+      correlationId: context.correlationId, entityId: before.id,
+      entityType: "user_account", occurredAtUtc: now,
+    });
+  });
 }
 
 async function createBootstrapAccount(
@@ -412,6 +463,7 @@ export async function validateAccountPrincipalSession(
       account,
       permissions: await listUserPermissionCodes(connection, account.id),
       projectIds: await readUserProjectScope(connection, account.id),
+      customerIds: await readUserCustomerScope(connection, account.id),
     };
   });
 }

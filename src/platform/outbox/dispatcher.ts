@@ -6,6 +6,10 @@ import type { BackoffPolicy } from "@/platform/jobs/backoff";
 import type { Clock } from "@/platform/jobs/time";
 import { EMAIL_OUTBOX_EVENT_TYPE } from "@/platform/email/outbox-email";
 import { createResendEmailOutboxAdapter } from "@/platform/email/resend-adapter";
+import { PUSH_OUTBOX_EVENT_TYPE } from "@/platform/push/outbox-push";
+import { createWebPushOutboxAdapter } from "@/platform/push/web-push-adapter";
+import { GOOGLE_CALENDAR_SYNC_EVENT_TYPE } from "@/platform/google-calendar/sync-outbox";
+import { createGoogleCalendarSyncOutboxAdapter } from "@/platform/google-calendar/sync-adapter";
 
 import {
   claimOutboxEvents,
@@ -33,6 +37,14 @@ export type OutboxAdapterRegistry = ReadonlyMap<string, OutboxAdapter>;
 export const productionOutboxAdapterRegistry: OutboxAdapterRegistry = new Map([
   [EMAIL_OUTBOX_EVENT_TYPE, createResendEmailOutboxAdapter()],
 ]);
+
+export function productionOutboxAdaptersForPool(pool: Pool): OutboxAdapterRegistry {
+  return new Map([
+    [EMAIL_OUTBOX_EVENT_TYPE, createResendEmailOutboxAdapter({ pool })],
+    [PUSH_OUTBOX_EVENT_TYPE, createWebPushOutboxAdapter({ pool })],
+    [GOOGLE_CALENDAR_SYNC_EVENT_TYPE, createGoogleCalendarSyncOutboxAdapter({ pool })],
+  ]);
+}
 
 export type OutboxDispatchSummary = Readonly<{
   claimed: number;
@@ -94,6 +106,10 @@ export async function dispatchOutboxBatch(
     leaseDurationMs: number;
     leaseOwner: string;
     signal?: AbortSignal;
+    priorityEventType?: string;
+    priorityIdempotencyKeyPrefix?: string;
+    eventTypes?: readonly string[];
+    excludedEventTypes?: readonly string[];
   }>,
 ): Promise<OutboxDispatchSummary> {
   const events = await claimOutboxEvents(pool, {
@@ -101,6 +117,13 @@ export async function dispatchOutboxBatch(
     clock: input.clock,
     leaseDurationMs: input.leaseDurationMs,
     leaseOwner: input.leaseOwner,
+    ...(input.priorityEventType === undefined ? {} : { priorityEventType: input.priorityEventType }),
+    ...(input.priorityIdempotencyKeyPrefix === undefined ? {} : { priorityIdempotencyKeyPrefix: input.priorityIdempotencyKeyPrefix }),
+    ...(input.eventTypes === undefined ? {} : { eventTypes: input.eventTypes }),
+    // Calendar reconciliation always opts into its separate, last phase.
+    // This also protects immediate phone-test dispatches from calendar work.
+    ...(input.excludedEventTypes !== undefined ? { excludedEventTypes: input.excludedEventTypes }
+      : input.eventTypes === undefined ? { excludedEventTypes: [GOOGLE_CALENDAR_SYNC_EVENT_TYPE] } : {}),
   });
   const summary = {
     claimed: events.length,

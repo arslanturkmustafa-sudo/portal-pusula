@@ -12,6 +12,7 @@ import { toUtcDateTime6 } from "@/platform/jobs/time";
 import { createDailyDigestEmail } from "./email-templates";
 
 const DAILY_DIGEST_START_HOUR = 8;
+const DAILY_DIGEST_END_HOUR = 12;
 
 export type IstanbulDigestWindow = Readonly<{
   businessDate: string;
@@ -22,7 +23,7 @@ export type IstanbulDigestWindow = Readonly<{
 export type DailyDigestEnqueueResult = Readonly<{
   businessDate: string;
   deliveryCount: number;
-  status: "before_window" | "disabled" | "empty" | "enqueued" | "no_recipients";
+  status: "after_window" | "before_window" | "disabled" | "empty" | "enqueued" | "no_recipients";
 }>;
 
 function requiredPart(
@@ -56,7 +57,7 @@ export function istanbulDigestWindow(now: Date): IstanbulDigestWindow {
 
   return {
     businessDate: `${requiredPart(parts, "year")}-${requiredPart(parts, "month")}-${requiredPart(parts, "day")}`,
-    due: hour >= DAILY_DIGEST_START_HOUR,
+    due: hour >= DAILY_DIGEST_START_HOUR && hour < DAILY_DIGEST_END_HOUR,
     hour,
   };
 }
@@ -70,7 +71,7 @@ export async function enqueueDailyDigestEmailsIfDue(
     return {
       businessDate: window.businessDate,
       deliveryCount: 0,
-      status: "before_window",
+      status: window.hour < DAILY_DIGEST_START_HOUR ? "before_window" : "after_window",
     };
   }
   if (!emailNotificationsEnabled()) {

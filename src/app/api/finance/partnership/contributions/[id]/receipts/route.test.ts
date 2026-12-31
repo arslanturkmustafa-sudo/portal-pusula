@@ -26,7 +26,6 @@ vi.mock("@/features/finance/spending-route-support", async () => {
     isSameOrigin: () => true,
     readSpendingBody: async (request: Request) => request.json(),
     spendingActorId: (principal: { accountId?: string }) => principal.accountId,
-    spendingDatabasePool: () => ({}),
     spendingJson: (body: unknown, status = 200) => NextResponse.json(body, { status }),
   };
 });
@@ -78,3 +77,5 @@ describe("partnership contribution receipt API", () => {
     expect(await response.json()).toEqual({ status: "future_actual_date" });
   });
 });
+
+vi.mock("@/platform/workspaces/registry", () => ({ getWorkspaceDatabasePool: async () => ({}) }));

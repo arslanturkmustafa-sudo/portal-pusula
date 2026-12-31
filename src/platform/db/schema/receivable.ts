@@ -29,6 +29,8 @@ export const receivable = mysqlTable(
     contractId: char("contract_id", { length: 36 }),
     sourceType: varchar("source_type", { length: 24 }).notNull(),
     periodMonth: date("period_month", { mode: "string" }),
+    activePeriodMonth: date("active_period_month", { mode: "string" })
+      .generatedAlwaysAs(sql`CASE WHEN record_state = 'active' THEN period_month ELSE NULL END`, { mode: "stored" }),
     dueOn: date("due_on", { mode: "string" }).notNull(),
     description: varchar("description", { length: 191 }).notNull(),
     netAmount: decimal("net_amount", { precision: 19, scale: 4 }).notNull(),
@@ -152,10 +154,10 @@ export const receivable = mysqlTable(
     })
       .onDelete("restrict")
       .onUpdate("restrict"),
-    uniqueIndex("uq_receivable_contract_month").on(
+    uniqueIndex("uq_receivable_active_contract_month").on(
       table.contractId,
       table.sourceType,
-      table.periodMonth,
+      table.activePeriodMonth,
     ),
     uniqueIndex("uq_receivable_opening_operation").on(
       table.clientOperationKey,

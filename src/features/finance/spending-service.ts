@@ -5,7 +5,6 @@ import { randomUUID } from "node:crypto";
 import Decimal from "decimal.js";
 import type { Pool, PoolConnection } from "mysql2/promise";
 
-import { listActiveOwnerEmailRecipients } from "@/features/account/repository";
 import { findProjectForUpdate } from "@/features/projects/repository";
 import { buildCardInstallmentPlan } from "@/features/finance/card-plan";
 import {
@@ -66,9 +65,7 @@ import {
   updateExpenseInputSchema,
   voidExpenseInputSchema,
 } from "@/features/finance/spending-validation";
-import { buildExpenseCreatedEmail } from "@/features/notifications/email-templates";
 import { appendAuditEvent } from "@/platform/audit/repository";
-import { enqueueEmailDelivery } from "@/platform/email/outbox-email";
 import { withUtcTransaction } from "@/platform/jobs/mysql-transaction";
 import { toUtcDateTime6 } from "@/platform/jobs/time";
 import { assertCanonicalUuid } from "@/platform/validation/canonical-identifiers";
@@ -154,6 +151,7 @@ export type SpendingWriteContext = Readonly<{
   actorId?: string;
   canMutateAccountLedger?: boolean;
   correlationId: string;
+  /** @deprecated Ignored: email is restricted to the morning summary. */
   emailNotificationsEnabled?: boolean;
   now?: Date;
 }>;
@@ -820,18 +818,6 @@ export async function createExpenseInConnection(
       entityType: "expense",
       occurredAtUtc: now,
     });
-    if (context.emailNotificationsEnabled === true) {
-      const recipients = await listActiveOwnerEmailRecipients(connection);
-      const message = buildExpenseCreatedEmail(persisted);
-      for (const recipient of recipients) {
-        await enqueueEmailDelivery(connection, {
-          availableAtUtc: now,
-          idempotencyKey: `expense-created:${persisted.id}:${recipient.id}`,
-          message,
-          recipientAccountId: recipient.id,
-        });
-      }
-    }
   }
   return { created, expense: persisted };
 }

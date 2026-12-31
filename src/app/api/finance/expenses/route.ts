@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -21,14 +22,11 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
   uniqueQuery,
 } from "@/features/finance/spending-route-support";
 import { authenticateAdminRequest } from "@/platform/auth/server-auth";
 import { hasPermission } from "@/platform/auth/permissions";
-import { emailNotificationsEnabled } from "@/platform/config/email-env";
-import { scheduleEmailOutboxDispatch } from "@/platform/email/immediate-dispatch";
 import { correlationIdFromHeaders } from "@/platform/http/correlation-id";
 import { requestLogger } from "@/platform/logging/logger";
 import { safeMySqlErrorCode } from "@/platform/logging/mysql-error-code";
@@ -45,7 +43,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
   try {
     const filters = expenseListFilterSchema.parse(uniqueQuery(request, FILTERS));
-    const collection = await listExpenses(spendingDatabasePool(), filters);
+    const collection = await listExpenses(await getWorkspaceDatabasePool(principal), filters);
     if (hasPermission(principal, "finance.accounts.read")) {
       return spendingJson(collection);
     }
@@ -83,16 +81,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (input.sourceAccountId !== null && !canMutateAccountLedger) {
       return spendingJson({ status: "forbidden" }, 403);
     }
-    const shouldNotify = emailNotificationsEnabled();
-    const result = await createExpense(spendingDatabasePool(), input, {
+    const result = await createExpense(await getWorkspaceDatabasePool(principal), input, {
       actorId: spendingActorId(principal),
       canMutateAccountLedger,
       correlationId,
-      emailNotificationsEnabled: shouldNotify,
     });
-    if (result.created && shouldNotify) {
-      scheduleEmailOutboxDispatch(correlationId);
-    }
     return spendingJson(result, result.created ? 201 : 200);
   } catch (error) {
     if (

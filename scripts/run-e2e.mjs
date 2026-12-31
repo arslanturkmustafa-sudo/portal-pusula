@@ -417,6 +417,8 @@ async function main() {
       FORCE_COLOR: "0",
       PORTAL_PUSULA_AUTH_STORAGE_MODE: "database",
       SESSION_SECRET: "FakeSessionKey01",
+      PORTAL_WORKSPACES_ENABLED: "true",
+      WORKSPACE_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
     });
     const baseUrl = `http://${host}:${port}`;
     const healthUrl = `${baseUrl}/api/health/live`;

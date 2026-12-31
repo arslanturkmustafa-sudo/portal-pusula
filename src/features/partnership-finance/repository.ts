@@ -33,6 +33,9 @@ export type ContributionStatus =
 export type ContributionReceiptEntryType = "receipt" | "reversal";
 
 export type PartnershipCommission = Readonly<{
+  financeTransactionId: string | null;
+  paymentAccountId: string | null;
+  paymentAccountName: string | null;
   agencyCollectedOn: string | null;
   clientOperationKey: string;
   closedOn: string;
@@ -74,6 +77,9 @@ export type PartnershipContribution = Readonly<{
 }>;
 
 export type PartnershipContributionReceipt = Readonly<{
+  financeTransactionId: string | null;
+  paymentAccountId: string | null;
+  paymentAccountName: string | null;
   amount: string;
   clientOperationKey: string;
   contributionId: string;
@@ -87,6 +93,9 @@ export type PartnershipContributionReceipt = Readonly<{
 }>;
 
 type CommissionRow = RowDataPacket & {
+  finance_transaction_id: string | null;
+  payment_account_id: string | null;
+  payment_account_name: string | null;
   agency_collected_on: string | Date | null;
   client_operation_key: string;
   closed_on: string | Date;
@@ -128,6 +137,9 @@ type ContributionRow = RowDataPacket & {
 };
 
 type ContributionReceiptRow = RowDataPacket & {
+  finance_transaction_id: string | null;
+  payment_account_id: string | null;
+  payment_account_name: string | null;
   amount: string;
   client_operation_key: string;
   contribution_id: string;
@@ -200,6 +212,9 @@ function transactionType(value: string): CommissionTransactionType {
 
 function mapCommission(row: CommissionRow): PartnershipCommission {
   return {
+    financeTransactionId: row.finance_transaction_id ?? null,
+    paymentAccountId: row.payment_account_id ?? null,
+    paymentAccountName: row.payment_account_name ?? null,
     agencyCollectedOn: nullableDate(row.agency_collected_on),
     clientOperationKey: row.client_operation_key,
     closedOn: canonicalDate(row.closed_on),
@@ -247,6 +262,9 @@ function mapContributionReceipt(
   row: ContributionReceiptRow,
 ): PartnershipContributionReceipt {
   return {
+    financeTransactionId: row.finance_transaction_id ?? null,
+    paymentAccountId: row.payment_account_id ?? null,
+    paymentAccountName: row.payment_account_name ?? null,
     amount: row.amount,
     clientOperationKey: row.client_operation_key,
     contributionId: row.contribution_id,
@@ -261,6 +279,7 @@ function mapContributionReceipt(
 }
 
 const COMMISSION_COLUMNS = `
+  pc.finance_transaction_id, ft.target_account_id AS payment_account_id, fa.display_name AS payment_account_name,
   pc.id, pc.client_operation_key, pc.project_id,
   p.display_name AS project_name, p.short_code AS project_short_code,
   pc.transaction_type, pc.description, pc.closed_on,
@@ -276,6 +295,7 @@ const CONTRIBUTION_COLUMNS = `
   pc.created_at_utc, pc.updated_at_utc`;
 
 const CONTRIBUTION_RECEIPT_COLUMNS = `
+  pcr.finance_transaction_id, COALESCE(ft.target_account_id, ft.source_account_id) AS payment_account_id, fa.display_name AS payment_account_name,
   pcr.id, pcr.client_operation_key, pcr.contribution_id, pcr.amount,
   pcr.received_on, pcr.note, pcr.entry_type, pcr.reversal_of_id,
   pcr.reversal_reason, pcr.created_at_utc`;
@@ -321,6 +341,8 @@ export async function listCommissionRecords(
   const [rows] = await connection.execute<CommissionRow[]>(
     `SELECT ${COMMISSION_COLUMNS}
        FROM partnership_commission pc
+       LEFT JOIN finance_transaction ft ON ft.id = pc.finance_transaction_id
+       LEFT JOIN finance_account fa ON fa.id = ft.target_account_id
        JOIN project p ON p.id = pc.project_id
        ${where.sql}
       ORDER BY pc.closed_on DESC, pc.created_at_utc DESC, pc.id ASC`,
@@ -336,6 +358,8 @@ export async function findCommissionForUpdate(
   const [rows] = await connection.execute<CommissionRow[]>(
     `SELECT ${COMMISSION_COLUMNS}
        FROM partnership_commission pc
+       LEFT JOIN finance_transaction ft ON ft.id = pc.finance_transaction_id
+       LEFT JOIN finance_account fa ON fa.id = ft.target_account_id
        JOIN project p ON p.id = pc.project_id
       WHERE pc.id = ?
       FOR UPDATE`,
@@ -351,6 +375,8 @@ export async function findCommissionByOperationKeyForUpdate(
   const [rows] = await connection.execute<CommissionRow[]>(
     `SELECT ${COMMISSION_COLUMNS}
        FROM partnership_commission pc
+       LEFT JOIN finance_transaction ft ON ft.id = pc.finance_transaction_id
+       LEFT JOIN finance_account fa ON fa.id = ft.target_account_id
        JOIN project p ON p.id = pc.project_id
       WHERE pc.client_operation_key = ?
       FOR UPDATE`,
@@ -368,8 +394,8 @@ export async function insertCommissionRecordIdempotently(
        (id, client_operation_key, project_id, transaction_type, description,
         closed_on, commission_basis_amount, contribution_mode, share_rate,
         share_amount, status, agency_collected_on, paid_on, note, version,
-        created_at_utc, updated_at_utc)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        created_at_utc, updated_at_utc, finance_transaction_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE id = id`,
     [
       commission.id, commission.clientOperationKey, commission.projectId,
@@ -377,7 +403,7 @@ export async function insertCommissionRecordIdempotently(
       commission.commissionBasisAmount, commission.contributionMode,
       commission.shareRate, commission.shareAmount, commission.status,
       commission.agencyCollectedOn, commission.paidOn, commission.note,
-      commission.version, commission.createdAtUtc, commission.updatedAtUtc,
+      commission.version, commission.createdAtUtc, commission.updatedAtUtc, commission.financeTransactionId,
     ],
   );
   const stored = await findCommissionByOperationKeyForUpdate(connection, commission.clientOperationKey);
@@ -395,14 +421,14 @@ export async function updateCommissionRecord(
         SET project_id = ?, transaction_type = ?, description = ?, closed_on = ?,
             commission_basis_amount = ?, contribution_mode = ?, share_rate = ?,
             share_amount = ?, status = ?, agency_collected_on = ?, paid_on = ?,
-            note = ?, version = ?, updated_at_utc = ?
+            note = ?, version = ?, updated_at_utc = ?, finance_transaction_id = ?
       WHERE id = ? AND version = ?`,
     [
       commission.projectId, commission.transactionType, commission.description,
       commission.closedOn, commission.commissionBasisAmount,
       commission.contributionMode, commission.shareRate, commission.shareAmount,
       commission.status, commission.agencyCollectedOn, commission.paidOn,
-      commission.note, commission.version, commission.updatedAtUtc,
+      commission.note, commission.version, commission.updatedAtUtc, commission.financeTransactionId,
       commission.id, expectedVersion,
     ],
   );
@@ -479,6 +505,8 @@ export async function listContributionReceiptRecords(
   const [rows] = await connection.execute<ContributionReceiptRow[]>(
     `SELECT ${CONTRIBUTION_RECEIPT_COLUMNS}
        FROM partnership_contribution_receipt pcr
+       LEFT JOIN finance_transaction ft ON ft.id = pcr.finance_transaction_id
+       LEFT JOIN finance_account fa ON fa.id = COALESCE(ft.target_account_id, ft.source_account_id)
        JOIN partnership_contribution pc ON pc.id = pcr.contribution_id
        ${where.sql}
       ORDER BY pcr.received_on ASC, pcr.created_at_utc ASC, pcr.id ASC`,
@@ -494,6 +522,8 @@ export async function findContributionReceiptByOperationKeyForUpdate(
   const [rows] = await connection.execute<ContributionReceiptRow[]>(
     `SELECT ${CONTRIBUTION_RECEIPT_COLUMNS}
        FROM partnership_contribution_receipt pcr
+       LEFT JOIN finance_transaction ft ON ft.id = pcr.finance_transaction_id
+       LEFT JOIN finance_account fa ON fa.id = COALESCE(ft.target_account_id, ft.source_account_id)
       WHERE pcr.client_operation_key = ?
       FOR UPDATE`,
     [key],
@@ -508,6 +538,8 @@ export async function findContributionReceiptForUpdate(
   const [rows] = await connection.execute<ContributionReceiptRow[]>(
     `SELECT ${CONTRIBUTION_RECEIPT_COLUMNS}
        FROM partnership_contribution_receipt pcr
+       LEFT JOIN finance_transaction ft ON ft.id = pcr.finance_transaction_id
+       LEFT JOIN finance_account fa ON fa.id = COALESCE(ft.target_account_id, ft.source_account_id)
       WHERE pcr.id = ?
       FOR UPDATE`,
     [id],
@@ -522,6 +554,8 @@ export async function findContributionReceiptReversalForUpdate(
   const [rows] = await connection.execute<ContributionReceiptRow[]>(
     `SELECT ${CONTRIBUTION_RECEIPT_COLUMNS}
        FROM partnership_contribution_receipt pcr
+       LEFT JOIN finance_transaction ft ON ft.id = pcr.finance_transaction_id
+       LEFT JOIN finance_account fa ON fa.id = COALESCE(ft.target_account_id, ft.source_account_id)
       WHERE pcr.entry_type = 'reversal' AND pcr.reversal_of_id = ?
       FOR UPDATE`,
     [originalReceiptId],
@@ -555,8 +589,8 @@ export async function insertContributionReceiptIdempotently(
   await connection.execute<ResultSetHeader>(
     `INSERT INTO partnership_contribution_receipt
        (id, client_operation_key, contribution_id, amount, received_on, note,
-        entry_type, reversal_of_id, reversal_reason, created_at_utc)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        entry_type, reversal_of_id, reversal_reason, created_at_utc, finance_transaction_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE id = id`,
     [
       receipt.id,
@@ -569,6 +603,7 @@ export async function insertContributionReceiptIdempotently(
       receipt.reversalOfId,
       receipt.reversalReason,
       receipt.createdAtUtc,
+      receipt.financeTransactionId,
     ],
   );
   const stored = await findContributionReceiptByOperationKeyForUpdate(
@@ -625,4 +660,11 @@ export async function updateContributionRecord(
     ],
   );
   return result.affectedRows === 1;
+}
+
+export async function listPartnershipPaymentAccounts(connection: PoolConnection) {
+  const [rows] = await connection.execute<(RowDataPacket & { id: string; displayName: string; accountType: "bank" | "cash"; status: "active" | "inactive" })[]>(
+    `SELECT id, display_name AS displayName, account_type AS accountType, status FROM finance_account ORDER BY display_name, id`,
+  );
+  return rows.map(({ id, displayName, accountType, status }) => ({ id, displayName, accountType, status }));
 }

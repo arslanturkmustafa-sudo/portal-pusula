@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -17,7 +18,6 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
 } from "@/features/finance/spending-route-support";
 import { hasPermission } from "@/platform/auth/permissions";
@@ -58,7 +58,7 @@ export async function PATCH(
       return spendingJson({ status: "forbidden" }, 403);
     }
     const plan = await updateRecurringExpensePlan(
-      spendingDatabasePool(),
+      await getWorkspaceDatabasePool(principal),
       id,
       input,
       {

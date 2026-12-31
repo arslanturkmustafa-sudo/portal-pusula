@@ -179,21 +179,12 @@ export const monthlyVisitPlanInputSchema = z
             }
           }),
       )
-      .max(31),
+      .max(200),
   })
   .strict()
   .superRefine((value, context) => {
-    const seenDates = new Set<string>();
     const seenIds = new Set<string>();
     for (const [index, visit] of value.visits.entries()) {
-      if (seenDates.has(visit.committedOn)) {
-        context.addIssue({
-          code: "custom",
-          message: "Aynı gün bir sözleşmede iki kez planlanamaz.",
-          path: ["visits", index, "committedOn"],
-        });
-      }
-      seenDates.add(visit.committedOn);
       if (visit.id !== undefined && seenIds.has(visit.id)) {
         context.addIssue({
           code: "custom",

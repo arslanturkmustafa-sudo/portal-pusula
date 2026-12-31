@@ -22,6 +22,7 @@ export const workTask = mysqlTable(
     id: char("id", { length: 36 }).primaryKey(),
     customerId: char("customer_id", { length: 36 }),
     assigneeUserAccountId: char("assignee_user_account_id", { length: 36 }),
+    assigneeName: varchar("assignee_name", { length: 191 }),
     title: varchar("title", { length: 191 }).notNull(),
     description: varchar("description", { length: 4000 }),
     status: varchar("status", { length: 24 }).default("backlog").notNull(),
@@ -58,6 +59,11 @@ export const workTask = mysqlTable(
       .notNull(),
   },
   (table) => [
+    check("chk_work_task_assignee_name", sql`${table.assigneeName} IS NULL OR (
+      ${table.assigneeUserAccountId} IS NULL
+      AND CHAR_LENGTH(${table.assigneeName}) BETWEEN 1 AND 191
+      AND BINARY ${table.assigneeName} = BINARY TRIM(${table.assigneeName})
+    )`),
     check(
       "chk_work_task_identity",
       sql`OCTET_LENGTH(${table.id}) = 36

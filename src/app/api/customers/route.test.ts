@@ -112,6 +112,38 @@ describe("customer API database diagnostics", () => {
     expect(serializedLog).not.toContain("database-sql-sentinel");
   });
 
+  it.each(["customer", "prospect"])("filters %s firms without widening member permissions or scope", async (relationship) => {
+    const customerIds = ["10000000-0000-4000-8000-000000000001"];
+    const projectIds = ["20000000-0000-4000-8000-000000000001"];
+    mocks.authenticatePrincipalRequest.mockResolvedValueOnce({
+      kind: "account", role: "member", permissions: ["customers.read"], customerIds, projectIds,
+    });
+    const response = await GET(new NextRequest(`https://portal.example.test/api/customers?relationship=${relationship}`));
+    expect(response.status).toBe(200);
+    expect(mocks.listCustomers).toHaveBeenCalledWith({}, {
+      relationship, customerIds, projectIds, includeBilling: false, includeContact: false, includeVisits: false,
+    });
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+  });
+
+  it("rejects invalid relationship filters before querying records", async () => {
+    mocks.authenticatePrincipalRequest.mockResolvedValueOnce({ kind: "development", role: "owner", permissions: [] });
+    const response = await GET(new NextRequest("https://portal.example.test/api/customers?relationship=invalid"));
+    expect(response.status).toBe(400);
+    expect(mocks.listCustomers).not.toHaveBeenCalled();
+  });
+
+  it("includes contract years for customer lists with period access independently of billing", async () => {
+    mocks.authenticatePrincipalRequest.mockResolvedValueOnce({
+      kind: "account", role: "member", permissions: ["customers.read", "contracts.read"],
+    });
+    const response = await GET(new NextRequest("https://portal.example.test/api/customers?relationship=customer"));
+    expect(response.status).toBe(200);
+    expect(mocks.listCustomers).toHaveBeenCalledWith({}, expect.objectContaining({
+      relationship: "customer", includeContractYears: true, includeBilling: false,
+    }));
+  });
+
   it("requests contact, visit and billing projections only for exact grants", async () => {
     mocks.authenticatePrincipalRequest.mockResolvedValueOnce({
       displayName: "Operasyon",
@@ -126,6 +158,7 @@ describe("customer API database diagnostics", () => {
     expect(restricted.status).toBe(200);
     expect(mocks.listCustomers).toHaveBeenLastCalledWith({}, {
       projectIds: null,
+      customerIds: null,
       includeBilling: false,
       includeContact: false,
       includeVisits: false,
@@ -144,9 +177,12 @@ describe("customer API database diagnostics", () => {
     expect(ownerResponse.status).toBe(200);
     expect(mocks.listCustomers).toHaveBeenLastCalledWith({}, {
       projectIds: null,
+      customerIds: null,
       includeBilling: true,
       includeContact: true,
       includeVisits: true,
     });
   });
 });
+
+vi.mock("server-only", () => ({}));

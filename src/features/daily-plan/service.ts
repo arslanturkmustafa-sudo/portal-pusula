@@ -16,6 +16,7 @@ import {
   dailyPlanViewSchema,
   type DailyPlanView,
 } from "@/features/daily-plan/validation";
+import { istanbulDate } from "@/features/finance/period";
 import { withUtcTransaction } from "@/platform/jobs/mysql-transaction";
 
 export const MAX_DAILY_PLAN_RANGE_DAYS = 31;
@@ -124,8 +125,9 @@ export async function getDailyAgenda(
   const { date, range, view } = dailyAgendaRange(rawDate, rawView);
   const customerId =
     rawCustomerId === null ? null : dailyPlanCustomerIdSchema.parse(rawCustomerId);
+  const businessDate = istanbulDate(new Date());
   return withUtcTransaction(pool, async (connection) => {
-    const customers = await listDailyPlanCustomerOptions(connection);
+    const customers = await listDailyPlanCustomerOptions(connection, businessDate);
     const items = await listDailyAgendaItems(
       connection,
       range.startDate,

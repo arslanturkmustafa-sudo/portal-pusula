@@ -1,3 +1,4 @@
+import { getWorkspaceDatabasePool } from "@/platform/workspaces/registry";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -16,7 +17,6 @@ import {
   isSameOrigin,
   readSpendingBody,
   spendingActorId,
-  spendingDatabasePool,
   spendingJson,
   uniqueQuery,
 } from "@/features/finance/spending-route-support";
@@ -31,10 +31,11 @@ export const runtime = "nodejs";
 const FILTERS = new Set(["month", "projectId"]);
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  if (!(await authenticateAdminRequest(request, "finance.partnership.read"))) return spendingJson({ status: "unauthorized" }, 401);
+  const principal = await authenticateAdminRequest(request, "finance.partnership.read");
+  if (!principal) return spendingJson({ status: "unauthorized" }, 401);
   try {
     const filters = partnershipListFilterSchema.parse(uniqueQuery(request, FILTERS));
-    return spendingJson(await listPartnershipContributions(spendingDatabasePool(), filters));
+    return spendingJson(await listPartnershipContributions(await getWorkspaceDatabasePool(principal), filters));
   } catch (error) {
     if (error instanceof z.ZodError) return spendingJson({ status: "validation_error" }, 400);
     return spendingJson({ status: "service_unavailable" }, 503);
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const correlationId = correlationIdFromHeaders(request.headers);
   try {
     const input = createContributionInputSchema.parse(await readSpendingBody(request));
-    const result = await createPartnershipContribution(spendingDatabasePool(), input, {
+    const result = await createPartnershipContribution(await getWorkspaceDatabasePool(principal), input, {
       actorId: spendingActorId(principal),
       correlationId,
     });

@@ -313,10 +313,12 @@ export async function listFinanceReceivables(
       monthStart,
       nextMonthStart,
       filters.projectId,
+      filters.customerId,
     );
     const movements = await listReceivableCollectionMovements(
       connection,
       filters.projectId,
+      filters.customerId,
     );
     const movementsByReceivable = new Map<
       string,
